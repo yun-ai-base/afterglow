@@ -1786,6 +1786,7 @@
   /* ---------- V3 私密云备份：浏览器直连 GitHub 私密仓（只上传密文） ---------- */
 
   var cloudEncoder = new TextEncoder();
+  var cloudDecoder = new TextDecoder();
   var cloudBackupQueued = false;
 
   function cloudTokenPresent() { return !!(state.cloud && state.cloud.token); }
@@ -1908,6 +1909,14 @@
       chunks.push(String.fromCharCode.apply(null, bytes.subarray(i, i + 0x4000)));
     }
     return btoa(chunks.join(''));
+  }
+
+  function cloudDecodeBase64Utf8(text) {
+    var clean = String(text || '').replace(/\s+/g, '');
+    var bin = atob(clean);
+    var bytes = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return cloudDecoder.decode(bytes);
   }
 
   async function connectCloud() {
@@ -2035,7 +2044,24 @@
       });
       if (!res.ok) { var e = new Error('GitHub API HTTP ' + res.status); e.status = res.status; throw e; }
       var text = await res.text();
-      var snapshot = JSON.parse(text);
+      var snapshot = null;
+      try { snapshot = JSON.parse(text); } catch (parseErr) { snapshot = null; }
+      function snapshotLooksOk(s) { return !!(s && s.format === 'afterglow-vault-snapshot'); }
+      if (!snapshotLooksOk(snapshot)) {
+        // 有些手机内置浏览器会忽略 raw Accept，返回 Contents API 的 metadata（含 base64 content）。先解码这个包装。
+        var wrapper = snapshot;
+        if (wrapper && typeof wrapper.content === 'string' && wrapper.content.length) {
+          try { var inner = JSON.parse(cloudDecodeBase64Utf8(wrapper.content)); if (snapshotLooksOk(inner)) snapshot = inner; } catch (decodeErr) {}
+        }
+        // 文件大于 1MB 时 metadata.content 会为空：改用相同 sha 的 Git Blob API（始终返回 base64）。
+        if (!snapshotLooksOk(snapshot) && wrapper && wrapper.sha) {
+          var blobData = await ghApi('/repos/' + CLOUD_OWNER + '/' + CLOUD_REPO + '/git/blobs/' + wrapper.sha, { method: 'GET' }, token);
+          if (blobData && blobData.content) {
+            try { var inner2 = JSON.parse(cloudDecodeBase64Utf8(blobData.content)); if (snapshotLooksOk(inner2)) snapshot = inner2; } catch (decodeErr2) {}
+          }
+        }
+      }
+      if (!snapshotLooksOk(snapshot)) throw new Error('INVALID_SNAPSHOT');
       var counts = await AfterglowVault.importRawState(snapshot);
       state.cloud.lastSyncAt = snapshot.exportedAt || new Date().toISOString();
       state.cloud.remotePresent = true;
