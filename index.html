@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#081412">
-  <meta name="description" content="余温 Afterglow V2 · 把某一天留成一束光的私人时光记忆站：本机密文库、多图工作台与多图排版">
+  <meta name="description" content="余温 Afterglow V2 · 把某一天留成一束光的私人时光记忆站：本机密文库、多图工作台与多图排版，可选加密备份到 GitHub 私密仓">
   <title>余温 Afterglow · 把某一天留成一束光</title>
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
   <script>
@@ -72,8 +72,9 @@
           <button type="submit" class="btn-unlock" id="unlockSubmit"><span id="unlockSubmitLabel">用主口令解锁</span> <span class="btn-arrow" aria-hidden="true">→</span></button>
           <button type="button" class="btn-demo" id="demoEnter">先看公开演示 <span>→</span></button>
           <button type="button" class="gate-link" id="recoverLink" hidden>忘记主口令？用恢复密钥 →</button>
+          <button type="button" class="gate-link gate-link--cloud" id="cloudRestoreLink" hidden>从 GitHub 私密仓恢复 →</button>
         </form>
-        <div class="unlock-foot"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 5 6v5c0 4.3 2.8 7.7 7 10 4.2-2.3 7-5.7 7-10V6l-7-3Z"/><path d="m9 12 2 2 4-4"/></svg><span>主口令不会上传 · 图文只在本机加密</span></div>
+        <div class="unlock-foot"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 5 6v5c0 4.3 2.8 7.7 7 10 4.2-2.3 7-5.7 7-10V6l-7-3Z"/><path d="m9 12 2 2 4-4"/></svg><span>主口令不会上传 · 图文在本机加密</span></div>
         <p class="prototype-note" id="prototypeNote">V2 本机密文库 · 真实 AES-256-GCM 加密</p>
       </div>
     </div>
@@ -105,6 +106,9 @@
         </button>
         <button class="top-action" id="studioBtn" type="button" aria-label="打开多图上传工作台" title="工作台 · 多图上传">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/><rect x="3.2" y="3.2" width="17.6" height="17.6" rx="5" opacity=".35"/></svg><span class="top-action-label">工作台</span>
+        </button>
+        <button class="top-action" id="cloudBtn" type="button" aria-label="私密云备份" title="私密云备份 · GitHub 密文仓">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.2 18.4h9.9a3.7 3.7 0 0 0 .6-7.35 5.55 5.55 0 0 0-10.66-1.4 4.35 4.35 0 0 0 .16 8.75Z"/><path d="M12 11.5v5M9.8 13.7 12 11.5l2.2 2.2"/></svg><span class="top-action-label">云备份</span>
         </button>
         <button class="icon-btn" id="themeToggle" type="button" aria-label="切换到晨雾主题" title="切换昼夜主题">
           <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2.3M12 19.7V22M4.9 4.9l1.7 1.7M17.4 17.4l1.7 1.7M2 12h2.3M19.7 12H22M4.9 19.1l1.7-1.7M17.4 6.6l1.7-1.7"/></svg>
@@ -307,6 +311,39 @@
       <label class="recovery-check"><input type="checkbox" id="recoverySaved"><span>我已经把它记下，放在安全的地方</span></label>
       <button type="button" class="recovery-continue" id="recoveryContinue" disabled>收好了，进入我的时光 <span aria-hidden="true">→</span></button>
       <p class="recovery-foot">主口令与恢复密钥都丢失后，没有任何办法恢复内容。</p>
+    </section>
+  </div>
+
+  <!-- V3 · 私密云备份（浏览器直连 GitHub 私密仓，只上传密文） -->
+  <div class="cloud-layer" id="cloudModal" hidden>
+    <div class="cloud-scrim" data-action="cloud-close"></div>
+    <section class="cloud-card" role="dialog" aria-modal="true" aria-labelledby="cloudTitle" tabindex="-1">
+      <div class="cloud-top">
+        <div class="eyebrow"><span class="eyebrow-line"></span>PRIVATE CLOUD · GITHUB</div>
+        <button class="cloud-close" id="cloudClose" type="button" data-action="cloud-close" aria-label="关闭云备份">×</button>
+      </div>
+      <h2 id="cloudTitle">把密文，也收进私密仓库。</h2>
+      <p class="cloud-lead">只有已经加密的图文快照会上传；主口令、恢复密钥和资料库密钥永远不离开这台设备。</p>
+      <div class="cloud-repo"><span>私密仓</span><a href="https://github.com/yun-ai-base/afterglow-vault" target="_blank" rel="noopener noreferrer">yun-ai-base / afterglow-vault ↗</a><span class="cloud-state" id="cloudStateLabel" data-on="false">尚未连接</span></div>
+
+      <div class="cloud-unconnected" id="cloudUnconnected">
+        <label for="cloudToken">GitHub Fine-grained token <small>只选 afterglow-vault · Contents: Read and write</small></label>
+        <input id="cloudToken" type="password" placeholder="github_pat_…" autocomplete="off" spellcheck="false" aria-describedby="cloudTokenHelp">
+        <button class="cloud-primary" id="cloudConnect" type="button">验证并连接私密仓</button>
+        <p class="cloud-token-help" id="cloudTokenHelp">token 只存在这个浏览器（IndexedDB），不会写进 GitHub。为了账号安全，只授权 afterglow-vault 的 Contents 读写即可。 <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">去创建 token ↗</a></p>
+      </div>
+
+      <div class="cloud-connected" id="cloudConnected" hidden>
+        <div class="cloud-account"><span id="cloudAccountLine">已连接</span><span id="cloudLastSync">还没有备份</span></div>
+        <div class="cloud-actions">
+          <button class="cloud-primary" id="cloudBackup" type="button">立即加密备份</button>
+          <button class="cloud-second" id="cloudRestore" type="button">从私密仓恢复</button>
+        </div>
+        <button class="cloud-quiet" id="cloudDisconnect" type="button">断开连接</button>
+      </div>
+
+      <p class="cloud-status" id="cloudStatus" role="status" aria-live="polite"></p>
+      <p class="cloud-foot">快照里只有密文、KDF 盐与被封装过的密钥。恢复会用私密仓快照覆盖这台设备当前的密文库；上传则是用本机当前密文库覆盖私密仓快照。</p>
     </section>
   </div>
 

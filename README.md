@@ -1,8 +1,8 @@
-# 余温 Afterglow · V2 本机可用版
+# 余温 Afterglow · V2 · 可选私密云备份
 
 > 把某一天，留成一束光。
 
-在 V1 高保真原型的基础上，V2 把它做成了一个**真的可以创建密文库、批量上传多张照片、选择排版、在本机加密收好并重新解锁阅读**的版本。
+在 V1 高保真原型的基础上，V2 把它做成了一个**真的可以创建密文库、批量上传多张照片、选择排版、在本机加密收好并重新解锁阅读**的版本。现在还可以把密文快照备份到 GitHub 私密仓——直接在浏览器里上传，不需要 Cloudflare。
 
 ![V2 多图工作台](screenshots/03-studio-multi-upload.png)
 
@@ -15,6 +15,7 @@
 - **全文搜索**：按 `/` 或点顶栏搜索，在标题、正文、引语、小记事、标签里查找，命中词高亮。
 - **空文库引导**：创建后直接进入工作台；取消后会看到带上传入口的空时间镜头与空年表。
 - **恢复密钥**：忘记主口令时，用 20 位恢复密钥解封，再设置新主口令；旧主口令随即失效，恢复密钥仍然有效。
+- **可选私密云备份（浏览器直连）**：在顶栏「云备份」里粘贴一个只授权 `afterglow-vault` 的 GitHub Fine-grained token。连接后，每次保存／删除记忆都会把整份**已加密**的密文库快照写入该私密仓的 `vault.json`；新设备可从门厅「从 GitHub 私密仓恢复」。
 - 保留 V1 的夜航 / 晨雾主题、时间镜头、手机时间罗盘、今日回声、年表与旧演示（`?demo=1`）。
 
 ## 立即打开
@@ -36,6 +37,27 @@ npm run dev
 **只想看看**：打开 [http://127.0.0.1:4173/?demo=1&theme=night](http://127.0.0.1:4173/?demo=1&theme=night)。这是 12 条明文的公开演示样例；工作台入口会提示「只读」。
 
 `?theme=night` 是夜航，`?theme=dawn` 是晨雾；不传时按本地时间（07:00–19:00 晨雾）切换。直达页面仍可用 `#/index`、`#/day/<id>`、`#/studio`。
+
+
+## 打开私密云备份（GitHub 私密仓）
+
+- 线上版：<https://yun-ai-base.github.io/afterglow/>
+- 私密仓：<https://github.com/yun-ai-base/afterglow-vault>（Private）
+
+1. 在 GitHub 的 **Settings → Developer settings → Personal access tokens → Fine-grained tokens** 新建 token。
+2. **Repository access** 只选 `afterglow-vault`；**Permissions → Contents: Read and write**（Metadata 保持只读；其余不需要）；有效期建议 30–90 天。
+3. 在余温里解锁后点顶栏的「云备份」，粘贴 token，点「验证并连接私密仓」。token 只保存在当前浏览器的 IndexedDB，不写进任何仓库。
+4. 第一次连接且私密仓还没有快照时，会自动上传当前密文库；之后每次「加密保存并显影」或删除记忆，也会自动覆盖私密仓里的 `vault.json`。
+5. 新设备：在门厅点「从 GitHub 私密仓恢复」→ 粘贴同一 token → 连接 → 恢复。这会**覆盖本机当前密文库**，然后重新输入主口令解锁。
+
+![云备份设置](screenshots/17-cloud-modal.png)
+![云备份已连接](screenshots/18-cloud-connected.png)
+
+- 上传的是**整份密文库的密文快照**（`format: afterglow-vault-snapshot`，`version: 1`）：`config`（KDF 盐和被封装过的密钥）+ 每条记忆的原始 AES-GCM 密文 + 每张展示图/缩略图的密文字节。没有明文标题、正文或图片。
+- 上传/恢复会相互覆盖（同一份快照，最后写入者生效）。两台设备不要同时编辑；版本冲突会报错，不会悄悄覆盖，也不做自动合并。
+- token 是仓库范围的凭据，存在浏览器里：共享设备或浏览器被入侵时可能被读取。这里用「只授权一个私密仓的 Contents 读写 + 短有效期」把影响限制到最小，但安全性不如由 Worker 持有 token 的方案。
+- 不使用（或要换 token）时点「断开连接」：只删本地 token，不会删私密仓快照。要彻底撤销，请到 GitHub token 设置里删除该 token，或删除私密仓。
+- 当前单次快照上限约 72 MB（受 GitHub Contents API 限制），超出时会提示而不上传。
 
 ## 多图排版的四种方式
 
@@ -72,22 +94,23 @@ npm run dev
 - **每条记忆**：标题、日期、章节、正文、引语、小记事、标签、布局和照片元数据只在加密后写入 IndexedDB；每条记录独立随机 IV。
 - **每张照片**：展示图和缩略图分成两个密文 blob，各自随机 IV、AES-256-GCM 加密，blob ID 是随机字节。明文的展示图/缩略图只在内存里通过 `Blob` URL 存在，锁定或关闭页面即释放。
 - **上锁**：`lock` 会清空 VK、清除解密后的 DOM 内容并撤销所有图片 URL；刷新页面不会自动解锁。
-- **离线与存储**：密文库就在此浏览器的 IndexedDB 中；解锁后无需网络。**目前还没有云端同步/备份，清除站点数据会丢失密文库**，请先在「可重复的测试口令 / 测试库」环境里试用。
+- **离线与存储**：密文库就在此浏览器的 IndexedDB 中；解锁后无需网络。默认只在本地；连接 GitHub 私密仓后，密文快照会额外备份到私有仓。**未连接时清除站点数据仍会丢失密文库**；连接后可从云端快照恢复（恢复需要同一主口令）。
 
 实现位置：[`assets/js/vault.js`](assets/js/vault.js)（密码学与 IndexedDB）、[`assets/js/studio.js`](assets/js/studio.js)（多图工作台）、[`assets/js/gallery.js`](assets/js/gallery.js)（多图排版）、[`assets/js/app.js`](assets/js/app.js)（门厅、显影、搜索、灯箱与路由）。
 
 ## 当前的边界（请先看）
 
-这一版是 **V2 本机可用版**，不是已经接上 GitHub / Cloudflare 的线上服务：
+这一版是 **浏览器直连私密仓版**：私密数据仓已接入，但没有 Cloudflare Worker 门房。
 
-- **没有** 公开骨架仓 + 私有密文仓拆分，也没有 Worker 门房、设备令牌、一次性配对、多设备管理或云端部署；内容只在本机这个浏览器里。
-- 它使用浏览器原生的 PBKDF2-HMAC-SHA-256（60 万次），不是原方案里的 Argon2id；如果要面向真实的长期私密资料，V1 上线前建议升级到 Argon2id（WASM 实现）并补全安全审计。
-- 还没有对已保存的记忆做编辑或重新排序；目前上传后可选排法、可删除这一天，或重新建一条。
-- 没有导出/导入密文库或密钥轮换 UI；目前只有「恢复密钥 → 设新主口令」。
-- 照片会压缩成展示图；不保留原图。
-- 公开演示（`?demo=1`）是明文样例，和本机密文库是两套入口；演示模式不能写入密文库。
+- `afterglow-vault` 是 Private 数据仓，里面只存加密后的 `vault.json`。没有 Worker、设备令牌或一次性配对；云备份靠你手工创建的 Fine-grained token（只授权这个私密仓的 Contents 读写）。
+- token 存在浏览器 IndexedDB，而不是服务端 Secret；共用电脑或浏览器被入侵时可能被读取。安全性弱于 Worker 持有 token 的方案。建议短有效期、只授权一个仓，不用时在 GitHub 撤销。
+- 云同步是整份快照覆盖，不自动合并多设备编辑；两台设备同时改，后写入的覆盖前面的（GitHub 版本不符时会报 409 提示，重新操作即可）。没有设备管理或撤销列表。
+- 仍使用浏览器原生的 PBKDF2-HMAC-SHA-256（60 万次），不是 Argon2id。
+- 还没有对已保存的记忆做编辑或重新排序；没有导出/导入密文库或密钥轮换 UI；照片会压缩成展示图，不保留原图。
+- 公开演示（`?demo=1`）是明文样例；演示模式不能写密文库，也不显示云备份入口。
+- 云备份是通过 GitHub API 的 Contents 接口读写 `vault.json`，请求由浏览器直接发往 api.github.com（CORS 已允许）。
 
-下一步如果要把它变成原方案里的完整体：把本机 IndexedDB 存储层接到加密的 GitHub 私有仓（直接提交密文或经 Worker），加设备令牌/恢复密钥配对与 Cloudflare Worker 门房，补上密文库导出、设备撤销与密钥轮换。
+若以后要更强的 token 防护，再换成 Worker 门房：浏览器只带设备令牌，GitHub 读写 token 留在服务端。当前不依赖 Cloudflare 登录。
 
 ## 目录
 
@@ -97,20 +120,22 @@ server.mjs                    零依赖本地静态服务器（默认 127.0.0.1:
 package.json                  npm run dev / start
 assets/
   css/app.css                 V1 视觉系统与双主题
-  css/v2.css                  V2 工作台、排版、搜索、灯箱、恢复密钥、响应式
+  css/v2.css                  V2 工作台、排版、搜索、灯箱、恢复密钥、云备份与响应式
   css/fonts.css               自托管字体子集声明（带 unicode-range）
   js/data.js                  12 条公开演示记忆（仅 ?demo=1 使用）
-  js/vault.js                 Web Crypto + IndexedDB 本机密文库
+  js/vault.js                 Web Crypto + IndexedDB 本机密文库与密文快照
   js/gallery.js               多图排版引擎（四种排法）
   js/studio.js                多图上传、压缩、排序、封面与实时预览
-  js/app.js                   门厅、时间镜头、显影、搜索、灯箱、路由
+  js/app.js                   门厅、时间镜头、显影、搜索、灯箱、路由与云备份
   fonts/                      8 个 woff2 字体子集 + 3 份 OFL 授权文本
   img/                        23 张演示照片、12 张主图缩略图、grain.png、CREDITS.md
-screenshots/                  16 张最终截图（V2）
+screenshots/                  18 张最终截图（V2 + 云备份）
 ```
 
 **素材与许可**：演示照片来自 Unsplash，逐张来源见 [`assets/img/CREDITS.md`](assets/img/CREDITS.md)；请在正式使用前换成自己的照片。字体为 Noto Serif SC / Noto Sans SC / Instrument Serif，均按 SIL Open Font License 1.1 授权（文本在 `assets/fonts/OFL-*.txt`）；原型内嵌的是覆盖当前文案的字形子集。
 
 ## 已验收
 
-用无头 Chromium 对 V2 做了回归：建库（含口令确认、恢复密钥确认前不落盘）、错误/正确口令解锁、刷新后再解锁、恢复密钥→新主口令→旧口令失效、多选 6 张上传与压缩、拖动排序/左右移动/设为封面、四种排版预览与保存、显影页 6/5/9/4 张排版、灯箱与键盘切换、`/` 搜索、空状态、锁定清场、公开演示回归、390px 手机端与 360px 小屏的横向溢出检查。最终 16 张截图见 [`screenshots/`](screenshots/)。
+用无头 Chromium 对 V2 做了回归：建库（含口令确认、恢复密钥确认前不落盘）、错误/正确口令解锁、刷新后再解锁、恢复密钥→新主口令→旧口令失效、多选 6 张上传与压缩、拖动排序/左右移动/设为封面、四种排版预览与保存、显影页 6/5/9/4 张排版、灯箱与键盘切换、`/` 搜索、空状态、锁定清场、公开演示回归、390px 手机端与 360px 小屏的横向溢出检查。
+
+云备份另用 Playwright + GitHub API mock 验收：401 错误提示、连接成功自动加密上传、刷新后连接保留、新设备连接并恢复后解锁、快照不含明文标题、手机端弹层与顶栏。GitHub API 的 CORS 预检（含 Authorization 与 PUT）已实际通过；真实 token 的上传需要你在浏览器里粘贴后验证。最终 18 张截图见 [`screenshots/`](screenshots/)。

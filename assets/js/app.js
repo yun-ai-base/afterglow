@@ -27,6 +27,11 @@
   var MONTHS_EN = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
   var TILTS = [-1.6, 1.25, -0.95, 1.65, -1.15, 1.5, -1.35, 1.1, -1.8, 1.4, -1.05, 1.75];
   var TAU = Math.PI * 2;
+  var CLOUD_OWNER = 'yun-ai-base';
+  var CLOUD_REPO = 'afterglow-vault';
+  var CLOUD_FILE = 'vault.json';
+  var CLOUD_BRANCH = 'main';
+  var CLOUD_API = 'https://api.github.com';
 
   function parseDay(str) {
     var p = String(str).split('-').map(Number);
@@ -173,6 +178,21 @@
     prototypeNote: byId('prototypeNote'),
     viewStudio: byId('viewStudio'),
     studioBtn: byId('studioBtn'),
+    cloudBtn: byId('cloudBtn'),
+    cloudModal: byId('cloudModal'),
+    cloudClose: byId('cloudClose'),
+    cloudToken: byId('cloudToken'),
+    cloudConnect: byId('cloudConnect'),
+    cloudUnconnected: byId('cloudUnconnected'),
+    cloudConnected: byId('cloudConnected'),
+    cloudStateLabel: byId('cloudStateLabel'),
+    cloudAccountLine: byId('cloudAccountLine'),
+    cloudLastSync: byId('cloudLastSync'),
+    cloudBackup: byId('cloudBackup'),
+    cloudRestore: byId('cloudRestore'),
+    cloudDisconnect: byId('cloudDisconnect'),
+    cloudStatus: byId('cloudStatus'),
+    cloudRestoreLink: byId('cloudRestoreLink'),
     searchBtn: byId('searchBtn'),
     searchLayer: byId('searchLayer'),
     searchClose: byId('searchClose'),
@@ -215,6 +235,10 @@
     searchOpen: false,
     searchReturnFocus: null,
     studioReturn: '/lens',
+    cloud: null,
+    cloudOpen: false,
+    cloudBusy: false,
+    cloudReturnFocus: null,
     view: 'lens',
     detailId: null,
     detailReturn: 'lens',
@@ -1307,6 +1331,7 @@
     el.recoverLink.hidden = newPass;
     el.recoverLink.textContent = recover ? '← 改用主口令' : '忘记主口令？用恢复密钥 →';
     el.recoverLink.disabled = false;
+    el.cloudRestoreLink.hidden = reset;
     el.demoEnter.hidden = reset;
     el.demoEnter.disabled = false;
     el.demoEnter.innerHTML = '先看公开演示 <span>→</span>';
@@ -1373,6 +1398,7 @@
     if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
     updateModeChrome();
     applyRoute();
+    if (typeof updateCloudUI === 'function') updateCloudUI();
     if (!options.quiet) showToast(options.toast || '已在本机解锁', 2200);
   }
 
@@ -1521,6 +1547,7 @@
     if (window.AfterglowStudio) window.AfterglowStudio.close();
     closeSearch();
     closeLightbox();
+    closeCloudModal();
     revokeMemoryPhotoUrls(memories);
     rebuildMemories([]);
     hydratePrivateUI();
@@ -1699,6 +1726,7 @@
     };
     await AfterglowVault.saveEntry(state.vaultKey, memory);
     await loadVaultData(false);
+    scheduleCloudBackup();
     return id;
   }
 
@@ -1749,8 +1777,277 @@
       await loadVaultData(false);
       if (state.detailId === id) navigate('/lens');
       showToast('已从本机密文库移除这一段记忆', 2200);
+      scheduleCloudBackup();
     } catch (err) {
       showToast('没能删除：' + (err && err.message ? err.message : '请稍后再试'), 2800);
+    }
+  }
+
+  /* ---------- V3 私密云备份：浏览器直连 GitHub 私密仓（只上传密文） ---------- */
+
+  var cloudEncoder = new TextEncoder();
+  var cloudBackupQueued = false;
+
+  function cloudTokenPresent() { return !!(state.cloud && state.cloud.token); }
+
+  function cloudTime(iso) {
+    if (!iso) return '';
+    var d = new Date(iso);
+    if (isNaN(d.getTime())) return '';
+    try { return d.toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }); } catch (err) { return d.toISOString().slice(0, 16).replace('T', ' '); }
+  }
+
+  function cloudSetStatus(text, tone) {
+    if (!el.cloudStatus) return;
+    el.cloudStatus.textContent = text || '';
+    if (tone) el.cloudStatus.dataset.state = tone; else delete el.cloudStatus.dataset.state;
+  }
+
+  function updateCloudUI() {
+    if (!el.cloudStateLabel) return;
+    var connected = cloudTokenPresent();
+    el.cloudUnconnected.hidden = connected;
+    el.cloudConnected.hidden = !connected;
+    el.cloudStateLabel.textContent = connected ? '已连接' : '尚未连接';
+    el.cloudStateLabel.dataset.on = connected ? 'true' : 'false';
+    el.cloudBtn.classList.toggle('is-connected', connected);
+    el.cloudBtn.setAttribute('aria-label', connected ? '私密云备份（已连接）' : '私密云备份');
+    el.cloudBtn.title = connected ? '私密云备份 · 已连接' : '私密云备份 · GitHub 密文仓';
+    if (connected) {
+      el.cloudAccountLine.textContent = '已连接 · ' + (state.cloud.login || CLOUD_OWNER) + ' / ' + CLOUD_REPO;
+      el.cloudLastSync.textContent = state.cloud.lastSyncAt
+        ? ('上次备份 · ' + cloudTime(state.cloud.lastSyncAt) + ' · ' + (state.cloud.lastCount || 0) + ' 段')
+        : (state.cloud.remotePresent ? '私密仓已有快照 · 本机还没有上传' : '还没有备份');
+    }
+    el.cloudConnect.disabled = state.cloudBusy;
+    el.cloudToken.disabled = state.cloudBusy;
+    el.cloudBackup.disabled = state.cloudBusy || !state.unlocked;
+    el.cloudRestore.disabled = state.cloudBusy;
+    el.cloudDisconnect.disabled = state.cloudBusy;
+    el.cloudConnect.textContent = state.cloudBusy ? '正在和私密仓通话…' : '验证并连接私密仓';
+  }
+
+  function setCloudBusy(busy) { state.cloudBusy = busy; updateCloudUI(); }
+
+  async function loadCloudSettings() {
+    try {
+      var s = await AfterglowVault.getSetting('github_sync');
+      state.cloud = s && s.token ? s : null;
+    } catch (err) { state.cloud = null; }
+    updateCloudUI();
+  }
+
+  function openCloudModal() {
+    if (DEMO_MODE) { showToast('公开演示不连接私密仓。', 1900); return; }
+    if (state.cloudOpen) return;
+    state.cloudOpen = true;
+    state.cloudReturnFocus = document.activeElement;
+    el.cloudToken.value = '';
+    cloudSetStatus('');
+    updateCloudUI();
+    el.cloudModal.hidden = false;
+    el.body.classList.add('is-cloud-open');
+    window.setTimeout(function () {
+      var target = cloudTokenPresent() && state.unlocked ? el.cloudBackup : (cloudTokenPresent() ? el.cloudRestore : el.cloudToken);
+      try { target.focus(); } catch (err) {}
+    }, 50);
+  }
+
+  function closeCloudModal() {
+    if (state.cloudOpen) {
+      state.cloudOpen = false;
+      var back = state.cloudReturnFocus; state.cloudReturnFocus = null;
+      el.cloudModal.hidden = true;
+      el.body.classList.remove('is-cloud-open');
+      if (back && back.focus) { try { back.focus({ preventScroll: true }); } catch (err) {} }
+    } else {
+      el.cloudModal.hidden = true;
+      el.body.classList.remove('is-cloud-open');
+    }
+    updateCloudUI();
+  }
+
+  async function ghApi(path, options, token) {
+    var headers = {
+      'Accept': 'application/vnd.github+json',
+      'X-GitHub-Api-Version': '2022-11-28',
+      'Authorization': 'Bearer ' + token
+    };
+    if (options && options.headers) for (var k in options.headers) headers[k] = options.headers[k];
+    var req = Object.assign({}, options || {}, { headers: headers });
+    var res;
+    try { res = await fetch(CLOUD_API + path, req); }
+    catch (netErr) { var ne = new Error('无法连接 GitHub。请检查网络后再试。'); ne.code = 'CLOUD_NETWORK'; throw ne; }
+    var text = await res.text();
+    var data = null;
+    if (text) { try { data = JSON.parse(text); } catch (e) { data = null; } }
+    if (!res.ok) {
+      var err = new Error((data && data.message) || ('GitHub API HTTP ' + res.status));
+      err.status = res.status;
+      throw err;
+    }
+    return data;
+  }
+
+  function cloudErrorMessage(err) {
+    if (!err) return '云备份出了点问题。';
+    if (err.code === 'CLOUD_NETWORK') return err.message;
+    if (err.status === 401) return 'token 无效或已过期。请重新创建一个 Fine-grained token。';
+    if (err.status === 403) return '这个 token 没有 afterglow-vault 的 Contents 读写权限，或 GitHub 暂时限制了请求。';
+    if (err.status === 404) return '找不到私密仓库或密文库文件。请确认 token 已授权给 afterglow-vault。';
+    if (err.status === 409) return '私密仓刚刚被另一台设备更新。这次没有覆盖，请重新打开后再试。';
+    if (err.status === 422) return 'GitHub 拒绝了这份快照（内容可能过大，或文件版本已变）。';
+    if (err.message === 'INVALID_SNAPSHOT') return '私密仓里的快照格式不对，本机密文库没有被改动。';
+    if (err instanceof SyntaxError) return '私密仓里的快照无法解析，本机密文库没有被改动。';
+    return '云备份出错：' + (err.message || '未知错误');
+  }
+
+  function cloudBase64FromBytes(bytes) {
+    var chunks = [];
+    for (var i = 0; i < bytes.length; i += 0x4000) {
+      chunks.push(String.fromCharCode.apply(null, bytes.subarray(i, i + 0x4000)));
+    }
+    return btoa(chunks.join(''));
+  }
+
+  async function connectCloud() {
+    if (state.cloudBusy) return;
+    var token = el.cloudToken.value.trim();
+    if (!token) {
+      cloudSetStatus('先把 Fine-grained token 粘贴进来，再连接。', 'err');
+      try { el.cloudToken.focus(); } catch (err) {}
+      return;
+    }
+    setCloudBusy(true);
+    cloudSetStatus('正在验证 token 与私密仓的读写权限…');
+    try {
+      var repo = await ghApi('/repos/' + CLOUD_OWNER + '/' + CLOUD_REPO, { method: 'GET' }, token);
+      if (!repo.private) throw new Error('这个仓库不是私密的。请使用 afterglow-vault 私有仓。');
+      if (!repo.permissions || !repo.permissions.push) throw new Error('这个 token 能读取，但没有 Contents 写权限。请把 Contents 设为 Read and write。');
+      var remoteFile = null;
+      try { remoteFile = await ghApi('/repos/' + CLOUD_OWNER + '/' + CLOUD_REPO + '/contents/' + CLOUD_FILE + '?ref=' + CLOUD_BRANCH, { method: 'GET' }, token); }
+      catch (fileErr) { if (fileErr.status !== 404) throw fileErr; }
+      var previous = state.cloud;
+      var same = previous && previous.token === token;
+      state.cloud = {
+        token: token,
+        login: (repo.owner && repo.owner.login) || CLOUD_OWNER,
+        connectedAt: new Date().toISOString(),
+        lastSyncAt: same ? previous.lastSyncAt || null : null,
+        lastCommitSha: same ? previous.lastCommitSha || null : null,
+        lastCount: same ? previous.lastCount || 0 : 0,
+        remotePresent: !!remoteFile,
+        remoteSha: remoteFile ? remoteFile.sha : null
+      };
+      await AfterglowVault.putSetting('github_sync', state.cloud);
+      el.cloudToken.value = '';
+      setCloudBusy(false);
+      updateCloudUI();
+      if (remoteFile) cloudSetStatus('已连接。私密仓里已有一份密文快照：可以「从私密仓恢复」本机，或「立即加密备份」用本机覆盖云端。', 'ok');
+      else {
+        cloudSetStatus(state.unlocked ? '已连接。正在第一次加密备份…' : '已连接。私密仓目前是空的。', 'ok');
+        if (state.unlocked) scheduleCloudBackup();
+      }
+      showToast('已连接 GitHub 私密仓', 1700);
+    } catch (err) {
+      setCloudBusy(false);
+      cloudSetStatus(cloudErrorMessage(err), 'err');
+    }
+  }
+
+  async function disconnectCloud() {
+    if (state.cloudBusy || !state.cloud) return;
+    if (!window.confirm('断开云备份连接？这只会删除这个浏览器里保存的 token，不会删除私密仓里的密文。')) return;
+    try { await AfterglowVault.putSetting('github_sync', null); } catch (err) {}
+    state.cloud = null;
+    el.cloudToken.value = '';
+    updateCloudUI();
+    cloudSetStatus('已断开。私密仓里的密文没有被删除。', 'ok');
+  }
+
+  function scheduleCloudBackup() {
+    if (!cloudTokenPresent() || !state.vaultKey || !state.unlocked) return;
+    window.setTimeout(function () { backupCloudNow(true); }, 240);
+  }
+
+  async function backupCloudNow(auto) {
+    if (!cloudTokenPresent()) { if (!auto) cloudSetStatus('先连接私密仓才能备份。', 'err'); return false; }
+    if (state.cloudBusy) {
+      if (auto) cloudBackupQueued = true;
+      else cloudSetStatus('正在处理上一个云备份请求，稍等一下。');
+      return false;
+    }
+    if (!state.vaultKey || !state.unlocked) { if (!auto) cloudSetStatus('先解锁这台设备的密文库，才能备份。', 'err'); return false; }
+    var token = state.cloud.token;
+    setCloudBusy(true);
+    cloudSetStatus('正在把这台设备的密文库快照加密上传…');
+    try {
+      var snap = await AfterglowVault.exportRawState();
+      var bytes = cloudEncoder.encode(JSON.stringify(snap));
+      if (bytes.length > 72 * 1024 * 1024) throw new Error('密文库快照超过 72 MB，这次没有上传。');
+      var content = cloudBase64FromBytes(bytes);
+      var existing = null;
+      try { existing = await ghApi('/repos/' + CLOUD_OWNER + '/' + CLOUD_REPO + '/contents/' + CLOUD_FILE + '?ref=' + CLOUD_BRANCH, { method: 'GET' }, token); }
+      catch (readErr) { if (readErr.status !== 404) throw readErr; }
+      var payload = { message: 'vault: encrypted snapshot ' + new Date().toISOString(), content: content, branch: CLOUD_BRANCH };
+      if (existing && existing.sha) payload.sha = existing.sha;
+      var result = await ghApi('/repos/' + CLOUD_OWNER + '/' + CLOUD_REPO + '/contents/' + CLOUD_FILE, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      }, token);
+      state.cloud.lastSyncAt = new Date().toISOString();
+      state.cloud.lastCommitSha = (result && result.commit && result.commit.sha) || null;
+      state.cloud.remotePresent = true;
+      state.cloud.remoteSha = (result && result.content && result.content.sha) || state.cloud.remoteSha || null;
+      state.cloud.lastCount = snap.entries.length;
+      state.cloud.lastBlobCount = snap.blobs.length;
+      await AfterglowVault.putSetting('github_sync', state.cloud);
+      updateCloudUI();
+      cloudSetStatus('已加密上传 · ' + snap.entries.length + ' 段记忆，' + snap.blobs.length + ' 个密文图片块。', 'ok');
+      if (auto) { if (state.unlocked) showToast('已加密备份到 GitHub 私密仓', 1800); }
+      else showToast('已加密上传私密仓', 1800);
+      return true;
+    } catch (err) {
+      cloudSetStatus(cloudErrorMessage(err), 'err');
+      if (auto) { if (state.unlocked) showToast('云端备份失败：' + cloudErrorMessage(err), 3200); }
+      return false;
+    } finally {
+      setCloudBusy(false);
+      if (cloudBackupQueued) { cloudBackupQueued = false; window.setTimeout(function () { backupCloudNow(true); }, 120); }
+    }
+  }
+
+  async function restoreCloud() {
+    if (state.cloudBusy || !cloudTokenPresent()) { if (!cloudTokenPresent()) cloudSetStatus('先连接私密仓。', 'err'); return; }
+    var hasLocal = false;
+    try { hasLocal = !!(await AfterglowVault.getConfig()); } catch (err) {}
+    var warning = hasLocal
+      ? '从私密仓恢复会用云端快照覆盖这台设备当前的密文库（包括本机的照片与文字）。\n\n确定要恢复吗？'
+      : '从私密仓恢复会把这台设备变成云端密文库的副本。\n\n确定要恢复吗？';
+    if (!window.confirm(warning)) return;
+    setCloudBusy(true);
+    cloudSetStatus('正在读取私密仓里的密文快照…');
+    try {
+      var token = state.cloud.token;
+      var res = await fetch(CLOUD_API + '/repos/' + CLOUD_OWNER + '/' + CLOUD_REPO + '/contents/' + CLOUD_FILE + '?ref=' + CLOUD_BRANCH, {
+        headers: { 'Authorization': 'Bearer ' + token, 'Accept': 'application/vnd.github.raw+json', 'X-GitHub-Api-Version': '2022-11-28' }
+      });
+      if (!res.ok) { var e = new Error('GitHub API HTTP ' + res.status); e.status = res.status; throw e; }
+      var text = await res.text();
+      var snapshot = JSON.parse(text);
+      var counts = await AfterglowVault.importRawState(snapshot);
+      state.cloud.lastSyncAt = snapshot.exportedAt || new Date().toISOString();
+      state.cloud.remotePresent = true;
+      state.cloud.lastCount = counts.entries;
+      await AfterglowVault.putSetting('github_sync', state.cloud);
+      try { sessionStorage.setItem('afterglow-cloud-flash', '已从 GitHub 私密仓恢复 ' + counts.entries + ' 段记忆 · 用主口令解锁'); } catch (flashErr) {}
+      closeCloudModal();
+      showToast('已从私密仓恢复 · 即将重新上锁', 2200);
+      window.setTimeout(function () { location.reload(); }, 700);
+    } catch (err) {
+      setCloudBusy(false);
+      cloudSetStatus(cloudErrorMessage(err), 'err');
     }
   }
 
@@ -1971,6 +2268,21 @@
     applyTheme(state.theme === 'night' ? 'dawn' : 'night', true, true);
   });
   el.studioBtn.addEventListener('click', openStudio);
+
+  el.cloudBtn.addEventListener('click', openCloudModal);
+  el.cloudRestoreLink.addEventListener('click', openCloudModal);
+  el.cloudClose.addEventListener('click', closeCloudModal);
+  el.cloudModal.addEventListener('click', function (e) {
+    if (e.target.closest && e.target.closest('[data-action="cloud-close"]')) closeCloudModal();
+  });
+  el.cloudConnect.addEventListener('click', connectCloud);
+  el.cloudBackup.addEventListener('click', function () { backupCloudNow(false); });
+  el.cloudRestore.addEventListener('click', restoreCloud);
+  el.cloudDisconnect.addEventListener('click', disconnectCloud);
+  el.cloudToken.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') { e.preventDefault(); connectCloud(); }
+  });
+
   el.lensEmpty.addEventListener('click', function (e) {
     if (e.target.closest && e.target.closest('[data-action="open-studio"]')) openStudio();
   });
@@ -2056,6 +2368,10 @@
   });
 
   window.addEventListener('keydown', function (e) {
+    if (state.cloudOpen) {
+      if (e.key === 'Escape') { e.preventDefault(); closeCloudModal(); }
+      return;
+    }
     if (lb.open) {
       if (e.key === 'Escape') { e.preventDefault(); closeLightbox(); }
       else if (e.key === 'ArrowLeft') { e.preventDefault(); stepLightbox(-1); }
@@ -2120,6 +2436,7 @@
 
     if (DEMO_MODE) {
       state.mode = 'demo';
+      el.cloudBtn.hidden = true;
       rebuildMemories(DATA);
       hydratePrivateUI();
       revealAppNow({ immediate: true, quiet: true });
@@ -2127,7 +2444,11 @@
     }
 
     state.mode = 'vault';
+    await loadCloudSettings();
     await initVaultGate();
+    var cloudFlash = null;
+    try { cloudFlash = sessionStorage.getItem('afterglow-cloud-flash'); if (cloudFlash) sessionStorage.removeItem('afterglow-cloud-flash'); } catch (err) {}
+    if (cloudFlash) window.setTimeout(function () { showToast(cloudFlash, 2800); }, 350);
   }
 
   init();

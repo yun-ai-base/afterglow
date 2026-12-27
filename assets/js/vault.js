@@ -287,6 +287,59 @@
     return txDone(tx);
   }
 
+  /* 云端快照只搬运已经加密的原始记录；config 里也只有 KDF 盐和被封装过的密钥。 */
+  function rawRecord(r) {
+    return { id: r.id, iv: b64(r.iv), data: b64(r.data) };
+  }
+
+  async function exportRawState() {
+    var config = await getConfig();
+    if (!config) throw new Error('NO_VAULT');
+    var db = await openDB();
+    var tx = db.transaction(['entries', 'blobs'], 'readonly');
+    var entries = await requestToPromise(tx.objectStore('entries').getAll());
+    var blobs = await requestToPromise(tx.objectStore('blobs').getAll());
+    return {
+      format: 'afterglow-vault-snapshot',
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      config: config,
+      entries: entries.map(rawRecord),
+      blobs: blobs.map(rawRecord)
+    };
+  }
+
+  async function importRawState(snapshot) {
+    if (!snapshot || snapshot.format !== 'afterglow-vault-snapshot' || snapshot.version !== 1) {
+      throw new Error('INVALID_SNAPSHOT');
+    }
+    var config = snapshot.config;
+    if (!config || !config.kdf || !config.kdf.wrappedKey || !config.recovery || !config.recovery.wrappedKey) {
+      throw new Error('INVALID_SNAPSHOT');
+    }
+    if (!Array.isArray(snapshot.entries) || !Array.isArray(snapshot.blobs) || snapshot.entries.length > 5000 || snapshot.blobs.length > 20000) {
+      throw new Error('INVALID_SNAPSHOT');
+    }
+    function parseRecord(r) {
+      if (!r || typeof r.id !== 'string' || !/^[A-Za-z0-9_-]{1,120}$/.test(r.id) || typeof r.iv !== 'string' || typeof r.data !== 'string') {
+        throw new Error('INVALID_SNAPSHOT');
+      }
+      try { return { id: r.id, iv: unb64(r.iv), data: unb64(r.data) }; }
+      catch (e) { throw new Error('INVALID_SNAPSHOT'); }
+    }
+    var entries = snapshot.entries.map(parseRecord);
+    var blobs = snapshot.blobs.map(parseRecord);
+    var db = await openDB();
+    var tx = db.transaction(['meta', 'entries', 'blobs'], 'readwrite');
+    tx.objectStore('entries').clear();
+    tx.objectStore('blobs').clear();
+    entries.forEach(function (r) { tx.objectStore('entries').put(r, r.id); });
+    blobs.forEach(function (r) { tx.objectStore('blobs').put(r, r.id); });
+    tx.objectStore('meta').put(config, 'config');
+    await txDone(tx);
+    return { entries: entries.length, blobs: blobs.length };
+  }
+
   async function wipeVault() {
     if (dbPromise) {
       try { (await dbPromise).close(); } catch (e) {}
@@ -320,6 +373,10 @@
     putBlob: putBlob,
     readBlob: readBlob,
     deleteBlob: deleteBlob,
+    getSetting: getMeta,
+    putSetting: putMeta,
+    exportRawState: exportRawState,
+    importRawState: importRawState,
     encryptBytes: encryptBytes,
     decryptBytes: decryptBytes,
     encodeBase64: b64,
