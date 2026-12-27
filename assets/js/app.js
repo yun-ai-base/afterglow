@@ -64,8 +64,11 @@
 
   var memories = [];
   var memoriesById = Object.create(null);
+  var trashedMemories = [];
+  var capsuleMemories = [];
   var echo = null;
   var echoLabel = '';
+  var echoMatches = [];
 
   function rebuildMemories(rawList) {
     memories = (rawList || []).map(function (item) {
@@ -92,10 +95,11 @@
     }
 
     var tparts = parts(TODAY);
-    var onThisDay = memories.filter(function (m) {
+    echoMatches = memories.filter(function (m) {
       var p = parts(m.ms);
       return p.m === tparts.m && p.d === tparts.d && p.y < tparts.y;
-    }).sort(function (a, b) { return b.ms - a.ms; })[0] || null;
+    }).sort(function (a, b) { return b.ms - a.ms; });
+    var onThisDay = echoMatches[0] || null;
 
     echoLabel = '';
     if (onThisDay) {
@@ -192,7 +196,34 @@
     cloudRestore: byId('cloudRestore'),
     cloudDisconnect: byId('cloudDisconnect'),
     cloudStatus: byId('cloudStatus'),
+    cloudExportFile: byId('cloudExportFile'),
+    cloudImportFile: byId('cloudImportFile'),
+    cloudImportInput: byId('cloudImportInput'),
     cloudRestoreLink: byId('cloudRestoreLink'),
+    trashModal: byId('trashModal'),
+    trashClose: byId('trashClose'),
+    trashList: byId('trashList'),
+    trashEmpty: byId('trashEmpty'),
+    trashBtn: byId('trashBtn'),
+    trashCount: byId('trashCount'),
+    bookBtn: byId('bookBtn'),
+    capsuleBtn: byId('capsuleBtn'),
+    capsuleCount: byId('capsuleCount'),
+    capsuleModal: byId('capsuleModal'),
+    capsuleClose: byId('capsuleClose'),
+    capsuleList: byId('capsuleList'),
+    capsuleEmpty: byId('capsuleEmpty'),
+    echoModal: byId('echoModal'),
+    echoClose: byId('echoClose'),
+    echoList: byId('echoList'),
+    echoSummary: byId('echoSummary'),
+    echoRandom: byId('echoRandom'),
+    bookModal: byId('bookModal'),
+    bookClose: byId('bookClose'),
+    bookYear: byId('bookYear'),
+    bookPlay: byId('bookPlay'),
+    bookPrint: byId('bookPrint'),
+    bookPages: byId('bookPages'),
     searchBtn: byId('searchBtn'),
     searchLayer: byId('searchLayer'),
     searchClose: byId('searchClose'),
@@ -236,6 +267,17 @@
     searchOpen: false,
     searchReturnFocus: null,
     studioReturn: '/lens',
+    pendingStudioEdit: null,
+    trashOpen: false,
+    trashReturnFocus: null,
+    capsuleOpen: false,
+    capsuleReturnFocus: null,
+    echoOpen: false,
+    echoReturnFocus: null,
+    bookOpen: false,
+    bookReturnFocus: null,
+    pendingSharedFiles: null,
+    lastStudioWasEdit: false,
     cloud: null,
     cloudOpen: false,
     cloudBusy: false,
@@ -1043,7 +1085,20 @@
     setActiveNav('');
     document.title = '工作台 · 余温 Afterglow';
     scrollToTop();
-    if (window.AfterglowStudio) window.AfterglowStudio.open();
+    if (window.AfterglowStudio) {
+      if (state.pendingStudioEdit) {
+        var pendingEdit = state.pendingStudioEdit;
+        state.pendingStudioEdit = null;
+        window.AfterglowStudio.openEdit(pendingEdit);
+      } else {
+        window.AfterglowStudio.open();
+      }
+      if (state.pendingSharedFiles && state.pendingSharedFiles.length) {
+        var sharedFiles = state.pendingSharedFiles;
+        state.pendingSharedFiles = null;
+        window.setTimeout(function () { if (window.AfterglowStudio.addFiles) window.AfterglowStudio.addFiles(sharedFiles); }, 180);
+      }
+    }
   }
 
   function showDetailView(m) {
@@ -1097,11 +1152,149 @@
     navigate('/day/' + encodeURIComponent(id));
   }
 
+  function renderEchoList() {
+    var tp = parts(TODAY);
+    el.echoSummary.textContent = echoMatches.length
+      ? ('今天是 ' + tp.m + ' 月 ' + tp.d + ' 日，以前的这一天留下过 ' + echoMatches.length + ' 次回声。')
+      : '今天没有旧日的回声。可以随机回到任何一天，再看看它。';
+    var html = '';
+    echoMatches.forEach(function (m) {
+      var y = parts(m.ms).y;
+      html += '<button class="echo-result" type="button" data-echo-id="' + esc(m.id) + '"><span class="echo-year">' + y + '</span><span class="echo-copy"><strong>' + esc(m.title) + '</strong><small>' + y + ' · ' + esc(m.chapter || '日常 · 某一页') + ' · ' + esc(m.lede || '') + '</small></span><span class="echo-arrow" aria-hidden="true">↗</span></button>';
+    });
+    if (!html) html = '<p class="echo-none">还没有旧日的回声。也许可以从随机的一天开始重游。</p>';
+    el.echoList.innerHTML = html;
+  }
+
   function openEcho() {
-    if (!echo) return;
-    if (state.view === 'index') state.detailReturn = 'index';
-    else if (state.view === 'lens') state.detailReturn = 'lens';
-    navigate('/day/' + encodeURIComponent(echo.id));
+    if (!state.unlocked) return;
+    if (state.view === 'studio') { showToast('先保存或取消这一天的编辑，再打开今日回声。', 2400); return; }
+    state.echoOpen = true;
+    state.echoReturnFocus = document.activeElement;
+    el.echoModal.hidden = false;
+    el.body.classList.add('is-echo-open');
+    renderEchoList();
+    window.setTimeout(function () { try { el.echoRandom.focus(); } catch (err) {} }, 40);
+  }
+
+  function closeEcho() {
+    if (!state.echoOpen) { el.echoModal.hidden = true; el.body.classList.remove('is-echo-open'); return; }
+    state.echoOpen = false;
+    el.echoModal.hidden = true;
+    el.body.classList.remove('is-echo-open');
+    var back = state.echoReturnFocus; state.echoReturnFocus = null;
+    if (back && back.focus) { try { back.focus({ preventScroll: true }); } catch (err) {} }
+  }
+
+  function openRandomMemory() {
+    if (!memories.length) return;
+    var m = memories[Math.floor(Math.random() * memories.length)];
+    state.detailReturn = state.view === 'index' ? 'index' : 'lens';
+    closeEcho();
+    navigate('/day/' + encodeURIComponent(m.id));
+  }
+
+  function renderBook(year) {
+    var list = memories.filter(function (m) { return parts(m.ms).y === Number(year); }).sort(function (a, b) { return a.ms - b.ms; });
+    var photoCount = 0;
+    list.forEach(function (m) { photoCount += m.photos ? m.photos.length : (m.secondImage ? 2 : 1); });
+    var tagCounts = {};
+    list.forEach(function (m) { (m.tags || []).forEach(function (tag) { tagCounts[tag] = (tagCounts[tag] || 0) + 1; }); });
+    var topTags = Object.keys(tagCounts).sort(function (a, b) { return tagCounts[b] - tagCounts[a]; }).slice(0, 4);
+    var html = '<div class="book-cover"><div class="eyebrow"><span class="eyebrow-line"></span>AFTERGLOW · YEAR BOOK</div><h3>' + year + ' · 余温小书</h3><p>有些日子已经走远，但光还留在这里。</p><div class="book-meta"><span>' + list.length + ' 段记忆</span><span>' + photoCount + ' 张照片</span><span>把这一天，留成一束光。</span></div></div>';
+    list.forEach(function (m) {
+      var p = parts(m.ms);
+      html += '<article class="book-page"><div class="book-page-date">' + p.y + ' · ' + pad2(p.m) + ' · ' + pad2(p.d) + '　' + esc(m.chapter || '日常 · 某一页') + '</div><h3>' + esc(m.title) + '</h3>';
+      if (m.lede) html += '<p class="book-page-lede">' + esc(m.lede) + '</p>';
+      var imgs = '';
+      if (m.photos && m.photos.length) {
+        m.photos.slice(0, 6).forEach(function (ph) { if (ph.src) imgs += '<img src="' + esc(ph.src) + '" alt="' + esc(ph.caption || m.title) + '">'; });
+      } else if (m.image) {
+        imgs += '<img src="' + imageOf(m) + '" alt="">';
+        if (m.secondImage) imgs += '<img src="' + secondImageOf(m) + '" alt="">';
+      }
+      if (imgs) html += '<div class="book-page-photos">' + imgs + '</div>';
+      html += '</article>';
+    });
+    if (topTags.length) html += '<p class="book-end">这一年常常写：' + topTags.map(function (x) { return '#' + esc(x); }).join('　') + '<br>故事还在继续。</p>';
+    else html += '<p class="book-end">故事还在继续。</p>';
+    el.bookPages.innerHTML = html;
+  }
+
+  function openBook() {
+    if (!state.unlocked) return;
+    if (!memories.length) { showToast('年表还是空的，先收下一段记忆吧。', 2300); return; }
+    state.bookOpen = true;
+    state.bookReturnFocus = document.activeElement;
+    var years = [];
+    memories.forEach(function (m) { var y = parts(m.ms).y; if (years.indexOf(y) < 0) years.push(y); });
+    years.sort(function (a, b) { return b - a; });
+    el.bookYear.innerHTML = years.map(function (y) { return '<option value="' + y + '">' + y + '</option>'; }).join('');
+    el.bookYear.value = String(years[0]);
+    el.bookModal.hidden = false;
+    el.body.classList.add('is-book-open');
+    renderBook(years[0]);
+    window.setTimeout(function () { try { el.bookYear.focus(); } catch (err) {} }, 40);
+  }
+
+  function closeBook() {
+    if (state.bookOpen) {
+      state.bookOpen = false;
+      var back = state.bookReturnFocus; state.bookReturnFocus = null;
+      el.bookModal.hidden = true;
+      el.body.classList.remove('is-book-open');
+      if (back && back.focus) { try { back.focus({ preventScroll: true }); } catch (err) {} }
+    } else {
+      el.bookModal.hidden = true;
+      el.body.classList.remove('is-book-open');
+    }
+  }
+
+  function playBook() {
+    var year = Number(el.bookYear.value);
+    var photos = [];
+    memories.forEach(function (m) {
+      if (parts(m.ms).y !== year) return;
+      if (m.photos && m.photos.length) {
+        m.photos.forEach(function (p, i) { if (p.src) photos.push({ src: p.src, thumb: p.thumb, caption: p.caption || m.title, alt: p.alt || (m.title + ' · 第 ' + (i + 1) + ' 张') }); });
+      } else if (m.image) {
+        photos.push({ src: imageOf(m), caption: m.title, alt: m.title });
+        if (m.secondImage) photos.push({ src: secondImageOf(m), caption: m.caption || m.title, alt: m.title });
+      }
+    });
+    if (!photos.length) { showToast('这一年还没有照片可以放映。', 2200); return; }
+    startSlideshow(photos, 0);
+  }
+
+  function readShareInbox() {
+    return new Promise(function (resolve) {
+      try {
+        var req = window.indexedDB.open('afterglow_share_inbox', 1);
+        req.onupgradeneeded = function () { if (!req.result.objectStoreNames.contains('inbox')) req.result.createObjectStore('inbox'); };
+        req.onerror = function () { resolve([]); };
+        req.onsuccess = function () {
+          var db = req.result;
+          if (!db.objectStoreNames.contains('inbox')) { db.close(); resolve([]); return; }
+          try {
+            var tx = db.transaction('inbox', 'readwrite');
+            var store = tx.objectStore('inbox');
+            var get = store.get('pending');
+            get.onsuccess = function () { var v = get.result; store.delete('pending'); };
+            tx.oncomplete = function () { db.close(); resolve(get.result && get.result.files ? Array.prototype.slice.call(get.result.files) : []); };
+            tx.onerror = function () { db.close(); resolve([]); };
+          } catch (err) { db.close(); resolve([]); }
+        };
+      } catch (err) { resolve([]); }
+    });
+  }
+
+  async function maybeHandleShareInbox() {
+    if (DEMO_MODE || !state.unlocked || state.view === 'studio') return;
+    var files = await readShareInbox();
+    if (!files.length) return;
+    state.studioReturn = '/lens';
+    state.pendingSharedFiles = files;
+    navigate('/studio');
   }
 
   function goBackFromDetail() {
@@ -1152,6 +1345,7 @@
     if (m.lede) copy += '<p class="detail-lede">' + esc(m.lede) + '</p>';
     if (m.body && m.body.length) copy += '<div class="detail-prose">' + m.body.map(function (par) { return '<p>' + esc(par) + '</p>'; }).join('') + '</div>';
     if (m.quote) copy += '<blockquote class="detail-quote">“' + esc(m.quote) + '”</blockquote>';
+    if (m.voice && m.voice.src) copy += '<div class="detail-voice"><span class="detail-voice-label">那天的声音</span><audio controls preload="metadata" src="' + esc(m.voice.src) + '"></audio></div>';
     if (m.notes && m.notes.length) {
       copy += '<section class="detail-notes" aria-label="那天的小事"><header class="notes-head"><span class="notes-title">那天的小事</span><span class="notes-en">LITTLE THINGS FROM THAT DAY</span></header><ol class="notes-list">';
       copy += m.notes.map(function (n) { return '<li><time class="note-time">' + esc(n.time || '·') + '</time><span class="note-text">' + esc(n.text) + '</span></li>'; }).join('');
@@ -1161,7 +1355,7 @@
     if (m.tags && m.tags.length) copy += '<div class="detail-tags">' + m.tags.map(function (t) { return '<span class="detail-tag"># ' + esc(t) + '</span>'; }).join('') + '</div>';
     if (m.palette && m.palette.length) copy += '<div class="detail-palette" aria-label="那天的颜色"><span class="palette-label">那天的颜色</span>' + m.palette.map(function (c) { return '<span class="swatch" style="--c:' + c + '"></span>'; }).join('') + '</div>';
     copy += '</div>';
-    copy += '<div class="v2-detail-actions"><span class="v2-owned-chip"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="10" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>本机密文库 · 由你收下</span><button class="v2-delete-btn" type="button" data-action="delete-memory">删除这一天</button></div>';
+    copy += '<div class="v2-detail-actions"><span class="v2-owned-chip"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="10" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>本机密文库 · 由你收下</span><div class="v2-detail-buttons"><button class="v2-edit-btn" type="button" data-action="edit-memory">编辑这一天</button><button class="v2-delete-btn" type="button" data-action="delete-memory">移入回收站</button></div></div>';
     copy += '<nav class="detail-nav" aria-label="相邻记忆">';
     copy += '<button class="detail-neighbor prev" type="button" data-neighbor="' + (prev ? prev.id : '') + '"' + (prev ? '' : ' disabled') + '><span>← 上一段</span><strong>' + (prev ? esc(prev.title) : '已经是起点') + '</strong></button>';
     copy += '<button class="detail-neighbor next" type="button" data-neighbor="' + (next ? next.id : '') + '"' + (next ? '' : ' disabled') + '><span>下一段 →</span><strong>' + (next ? esc(next.title) : '最近的记忆') + '</strong></button>';
@@ -1400,6 +1594,7 @@
     updateModeChrome();
     applyRoute();
     if (typeof updateCloudUI === 'function') updateCloudUI();
+    if (location.search.indexOf('share=1') >= 0) window.setTimeout(function () { maybeHandleShareInbox(); }, 350);
     if (!options.quiet) showToast(options.toast || '已在本机解锁', 2200);
   }
 
@@ -1560,6 +1755,14 @@
     closeSearch();
     closeLightbox();
     closeCloudModal();
+    closeTrashModal();
+    closeCapsuleModal();
+    closeEcho();
+    closeBook();
+    revokeMemoryPhotoUrls(trashedMemories);
+    trashedMemories = [];
+    revokeMemoryPhotoUrls(capsuleMemories);
+    capsuleMemories = [];
     revokeMemoryPhotoUrls(memories);
     rebuildMemories([]);
     hydratePrivateUI();
@@ -1655,6 +1858,7 @@
 
   function revokeMemoryPhotoUrls(list) {
     (list || []).forEach(function (m) {
+      if (m.voice && m.voice.src && m.voice.src.indexOf('blob:') === 0) { try { URL.revokeObjectURL(m.voice.src); } catch (err) {} }
       if (!m.photos) return;
       m.photos.forEach(function (p) {
         ['src', 'thumb'].forEach(function (k) {
@@ -1685,6 +1889,9 @@
           p.previewSrc = p.thumb;
         } catch (err) { /* 缺失的密文块不阻塞其他照片 */ }
       }
+      if (m.voice && m.voice.blobId) {
+        try { var vbytes = await AfterglowVault.readBlob(key, m.voice.blobId); m.voice.src = URL.createObjectURL(new Blob([vbytes], { type: m.voice.mime || 'audio/webm' })); } catch (err) {}
+      }
       if (m.photos.length) m.coverThumb = m.photos[0].thumb;
       m.kind = 'vault';
       m.owned = true;
@@ -1701,8 +1908,17 @@
       revokeMemoryPhotoUrls(entries);
       return false;
     }
+    var activeEntries = [];
+    var trashedNow = [];
+    var capsuleNow = [];
+    entries.forEach(function (m) { if (m.trashAt) trashedNow.push(m); else if (m.capsuleUntil && m.capsuleUntil > TODAY_STR) capsuleNow.push(m); else activeEntries.push(m); });
+    trashedNow = await purgeExpiredTrash(trashedNow);
+    revokeMemoryPhotoUrls(trashedMemories);
+    trashedMemories = trashedNow;
+    revokeMemoryPhotoUrls(capsuleMemories);
+    capsuleMemories = capsuleNow;
     revokeMemoryPhotoUrls(memories);
-    rebuildMemories(entries);
+    rebuildMemories(activeEntries);
     state.lastCardId = null;
     state.hoverId = null;
     state.featuredId = null;
@@ -1718,35 +1934,94 @@
       }
     }
     hydratePrivateUI();
+    updateTrashUI();
+    updateCapsuleUI();
     return true;
+  }
+
+  function cleanStoredMemory(m) {
+    var out = {
+      id: m.id, kind: 'vault', createdAt: m.createdAt, updatedAt: m.updatedAt,
+      date: m.date, title: m.title, chapter: m.chapter, lede: m.lede,
+      body: m.body || [], notes: m.notes || [], quote: m.quote || '',
+      tags: m.tags || [], layout: m.layout || 'auto', palette: m.palette || [],
+      photos: (m.photos || []).map(function (p) {
+        return { id: p.id, displayId: p.displayId, thumbId: p.thumbId, width: p.width, height: p.height, mime: p.mime || 'image/webp', caption: p.caption || '', alt: p.alt || '', palette: p.palette || null };
+      })
+    };
+    if (m.capsuleUntil) out.capsuleUntil = m.capsuleUntil;
+    if (m.voice) out.voice = { blobId: m.voice.blobId, mime: m.voice.mime || 'audio/webm', name: m.voice.name || '语音小记', duration: m.voice.duration || 0 };
+    if (m.trashAt) out.trashAt = m.trashAt;
+    return out;
   }
 
   async function saveStudioDraft(draft) {
     if (!state.vaultKey) throw new Error('密文库未解锁');
-    var id = AfterglowVault.randomId('m_');
+    var editing = draft.id ? memoriesById[draft.id] : null;
+    if (editing && editing.kind !== 'vault') throw new Error('只能编辑本机密文库里的记忆');
+    var oldPhotos = {};
+    if (editing) (editing.photos || []).forEach(function (p) { oldPhotos[p.id] = p; });
+    var id = editing ? editing.id : AfterglowVault.randomId('m_');
     var photos = [];
     for (var i = 0; i < draft.photos.length; i++) {
       var p = draft.photos[i];
+      var old = p.id && oldPhotos[p.id] ? oldPhotos[p.id] : null;
+      if (old) {
+        photos.push({
+          id: old.id, displayId: old.displayId, thumbId: old.thumbId,
+          width: old.width, height: old.height, mime: old.mime || 'image/webp',
+          caption: p.caption || '', alt: p.caption || draft.title,
+          palette: p.palette || old.palette || draft.palette
+        });
+        continue;
+      }
       var displayBytes = await p.displayBlob.arrayBuffer();
       var thumbBytes = await p.thumbBlob.arrayBuffer();
       var displayId = await AfterglowVault.putBlob(state.vaultKey, displayBytes);
       var thumbId = await AfterglowVault.putBlob(state.vaultKey, thumbBytes);
       photos.push({
-        id: AfterglowVault.randomId('p_'),
-        displayId: displayId, thumbId: thumbId,
+        id: AfterglowVault.randomId('p_'), displayId: displayId, thumbId: thumbId,
         width: p.width, height: p.height, mime: p.displayBlob.type || 'image/webp',
         caption: p.caption || '', alt: p.caption || draft.title,
         palette: p.palette || draft.palette
       });
     }
+    var voice = null;
+    if (draft.voice) {
+      if (editing && editing.voice && draft.voice.id && draft.voice.id === editing.voice.blobId) {
+        voice = { blobId: editing.voice.blobId, mime: editing.voice.mime || draft.voice.mime, name: draft.voice.name || editing.voice.name || '语音小记', duration: editing.voice.duration || draft.voice.duration || 0 };
+      } else if (draft.voice.blob) {
+        var voiceBytes = await draft.voice.blob.arrayBuffer();
+        var voiceBlobId = await AfterglowVault.putBlob(state.vaultKey, voiceBytes);
+        voice = { blobId: voiceBlobId, mime: draft.voice.mime || draft.voice.blob.type || 'audio/webm', name: draft.voice.name || '语音小记', duration: draft.voice.duration || 0 };
+      }
+    }
+    var now = Date.now();
     var memory = {
-      id: id, kind: 'vault', createdAt: Date.now(), updatedAt: Date.now(),
+      id: id, kind: 'vault', createdAt: editing ? editing.createdAt || now : now, updatedAt: now,
       date: draft.date, title: draft.title, chapter: draft.chapter,
       lede: draft.lede, body: draft.body, notes: draft.notes,
       quote: draft.quote || '', tags: draft.tags, layout: draft.layout,
       palette: draft.palette, photos: photos
     };
+    if (draft.capsuleUntil) memory.capsuleUntil = draft.capsuleUntil;
+    if (voice) memory.voice = voice;
     await AfterglowVault.saveEntry(state.vaultKey, memory);
+    if (editing) {
+      var nowIds = {};
+      photos.forEach(function (p) { nowIds[p.id] = true; });
+      for (var oi = 0; oi < (editing.photos || []).length; oi++) {
+        var op = editing.photos[oi];
+        if (!nowIds[op.id]) {
+          try { if (op.displayId) await AfterglowVault.deleteBlob(op.displayId); } catch (err) {}
+          try { if (op.thumbId) await AfterglowVault.deleteBlob(op.thumbId); } catch (err) {}
+        }
+      }
+      if (editing.voice && (!voice || voice.blobId !== editing.voice.blobId)) {
+        try { await AfterglowVault.deleteBlob(editing.voice.blobId); } catch (err) {}
+      }
+    }
+    state.lastStudioWasEdit = !!editing;
     await loadVaultData(false);
     scheduleCloudBackup();
     return id;
@@ -1760,7 +2035,8 @@
       state.lens.center = clampCenter(m.ms, state.lens.span);
     }
     navigate('/day/' + encodeURIComponent(id));
-    showToast('这一天已在本机加密收好', 2200);
+    showToast(state.lastStudioWasEdit ? '这一天已修改并重新加密收好' : '这一天已在本机加密收好', 2200);
+    state.lastStudioWasEdit = false;
   }
 
   function openStudio() {
@@ -1770,16 +2046,52 @@
     }
     if (!state.unlocked || !state.vaultKey) return;
     if (state.view === 'studio') return;
+    state.pendingStudioEdit = null;
     state.studioReturn = state.view === 'index' ? '/index' : '/lens';
+    navigate('/studio');
+  }
+
+  async function openStudioEdit(id) {
+    if (DEMO_MODE || !state.unlocked || !state.vaultKey) return;
+    var m = memoriesById[id];
+    if (!m || m.kind !== 'vault') return;
+    var photos = [];
+    for (var i = 0; i < (m.photos || []).length; i++) {
+      var p = m.photos[i];
+      if (!p.src || !p.thumb) continue;
+      try {
+        var displayBlob = await (await fetch(p.src)).blob();
+        var thumbBlob = await (await fetch(p.thumb)).blob();
+        photos.push({ id: p.id, name: p.fileName || '已收下的照片', width: p.width, height: p.height, caption: p.caption || '', palette: p.palette || null, displayBlob: displayBlob, thumbBlob: thumbBlob });
+      } catch (err) {}
+    }
+    if (!photos.length) { showToast('这一天没有可编辑的照片。', 2400); return; }
+    var voiceData = null;
+    if (m.voice && m.voice.src) {
+      try { voiceData = { id: m.voice.blobId, blob: await (await fetch(m.voice.src)).blob(), name: m.voice.name || '语音小记' }; } catch (err) {}
+    }
+    state.studioReturn = '/day/' + encodeURIComponent(id);
+    state.pendingStudioEdit = {
+      id: id,
+      photos: photos,
+      voice: voiceData,
+      fields: {
+        date: m.date, chapter: m.chapter || '', title: m.title || '', lede: m.lede || '',
+        body: (m.body || []).join('\n\n'),
+        notes: (m.notes || []).map(function (n) { return (n.time ? n.time + '  ' : '') + n.text; }).join('\n'),
+        quote: m.quote || '', tags: (m.tags || []).join('、'), layout: m.layout || 'auto',
+        capsuleUntil: m.capsuleUntil || ''
+      }
+    };
     navigate('/studio');
   }
 
   function cancelStudio() {
     if (window.AfterglowStudio && window.AfterglowStudio.hasUnsaved()) {
-      if (!window.confirm('工作台里的照片还没有保存，要离开吗？')) return;
+      if (!window.confirm('工作台里的修改还没有保存，要离开吗？')) return;
     }
     if (window.AfterglowStudio) window.AfterglowStudio.close();
-    var back = state.studioReturn === '/index' ? '/index' : '/lens';
+    var back = state.studioReturn || '/lens';
     navigate(back);
   }
 
@@ -1787,23 +2099,151 @@
     if (!state.vaultKey) return;
     var m = memoriesById[id];
     if (!m || m.kind !== 'vault') return;
-    if (!window.confirm('删除《' + m.title + '》？\n照片与文字会从这台设备的密文库中移除，不能恢复。')) return;
+    if (!window.confirm('把《' + m.title + '》移入回收站？\n它会保留 30 天，到期后自动清除，并更新云端快照。')) return;
     try {
-      for (var i = 0; i < (m.photos || []).length; i++) {
-        var p = m.photos[i];
-        if (p.displayId) await AfterglowVault.deleteBlob(p.displayId);
-        if (p.thumbId) await AfterglowVault.deleteBlob(p.thumbId);
-      }
-      await AfterglowVault.deleteEntry(id);
+      m.trashAt = new Date().toISOString();
+      await AfterglowVault.saveEntry(state.vaultKey, cleanStoredMemory(m));
       state.detailReturn = 'lens';
       await loadVaultData(false);
       if (state.detailId === id) navigate('/lens');
-      showToast('已从本机密文库移除这一段记忆', 2200);
+      showToast('已移入回收站 · 30 天内可以恢复', 2400);
       scheduleCloudBackup();
     } catch (err) {
-      showToast('没能删除：' + (err && err.message ? err.message : '请稍后再试'), 2800);
+      showToast('没能移入回收站：' + (err && err.message ? err.message : '请稍后再试'), 2800);
     }
   }
+
+  async function purgeExpiredTrash(list) {
+    var keep = [];
+    for (var i = 0; i < list.length; i++) {
+      var m = list[i];
+      var ts = Date.parse(m.trashAt || '');
+      if (isNaN(ts) || Date.now() - ts < 30 * DAY) { keep.push(m); continue; }
+      try {
+        for (var j = 0; j < (m.photos || []).length; j++) {
+          if (m.photos[j].displayId) await AfterglowVault.deleteBlob(m.photos[j].displayId);
+          if (m.photos[j].thumbId) await AfterglowVault.deleteBlob(m.photos[j].thumbId);
+        }
+        if (m.voice && m.voice.blobId) await AfterglowVault.deleteBlob(m.voice.blobId);
+        await AfterglowVault.deleteEntry(m.id);
+      } catch (err) { keep.push(m); }
+    }
+    return keep;
+  }
+
+  function updateCapsuleUI() {
+    var n = capsuleMemories.length;
+    if (el.capsuleCount) el.capsuleCount.textContent = String(n);
+    if (el.capsuleBtn) el.capsuleBtn.hidden = n === 0;
+    if (state.capsuleOpen) renderCapsuleList();
+  }
+
+  function renderCapsuleList() {
+    if (!el.capsuleList) return;
+    var list = capsuleMemories.slice().sort(function (a, b) { return (a.capsuleUntil || '').localeCompare(b.capsuleUntil || ''); });
+    el.capsuleEmpty.hidden = list.length > 0;
+    el.capsuleList.innerHTML = list.map(function (m) {
+      var until = Date.parse(m.capsuleUntil + 'T12:00:00');
+      var left = Math.max(0, Math.ceil((until - Date.now()) / DAY));
+      return '<article class="trash-item"><div class="trash-item-copy"><span class="trash-date">封存到 ' + esc(m.capsuleUntil) + '</span><h3>' + esc(m.title) + '</h3><p>还有 ' + left + ' 天可以打开。</p></div></article>';
+    }).join('');
+  }
+
+  function openCapsuleModal() {
+    if (!state.unlocked) return;
+    state.capsuleOpen = true;
+    state.capsuleReturnFocus = document.activeElement;
+    el.capsuleModal.hidden = false;
+    el.body.classList.add('is-trash-open');
+    renderCapsuleList();
+    window.setTimeout(function () { try { el.capsuleModal.querySelector('.trash-card').focus(); } catch (err) {} }, 40);
+  }
+
+  function closeCapsuleModal() {
+    if (state.capsuleOpen) {
+      state.capsuleOpen = false;
+      var back = state.capsuleReturnFocus; state.capsuleReturnFocus = null;
+      el.capsuleModal.hidden = true;
+      el.body.classList.remove('is-trash-open');
+      if (back && back.focus) { try { back.focus({ preventScroll: true }); } catch (err) {} }
+    } else { el.capsuleModal.hidden = true; el.body.classList.remove('is-trash-open'); }
+  }
+
+  function updateTrashUI() {
+    var n = trashedMemories.length;
+    if (el.trashCount) el.trashCount.textContent = String(n);
+    if (el.trashBtn) el.trashBtn.hidden = n === 0;
+    if (state.trashOpen) renderTrashList();
+  }
+
+  function renderTrashList() {
+    if (!el.trashList) return;
+    var items = trashedMemories.slice().sort(function (a, b) { return (b.ms || 0) - (a.ms || 0); });
+    el.trashEmpty.hidden = items.length > 0;
+    el.trashList.innerHTML = items.map(function (m) {
+      var p = parts(m.ms || parseDay(m.date));
+      var ts = Date.parse(m.trashAt || '');
+      var left = Math.max(0, Math.ceil((ts + 30 * DAY - Date.now()) / DAY));
+      return '<article class="trash-item"><div class="trash-item-copy"><span class="trash-date">' + p.y + '.' + pad2(p.m) + '.' + pad2(p.d) + '</span><h3>' + esc(m.title) + '</h3><p>' + esc(m.lede || '') + '</p><small>还有 ' + left + ' 天清除</small></div><div class="trash-item-actions"><button type="button" class="trash-restore" data-trash-restore="' + esc(m.id) + '">恢复这一天</button><button type="button" class="trash-purge" data-trash-purge="' + esc(m.id) + '">彻底删除</button></div></article>';
+    }).join('');
+  }
+
+  function openTrashModal() {
+    if (!state.unlocked) return;
+    state.trashReturnFocus = document.activeElement;
+    state.trashOpen = true;
+    el.trashModal.hidden = false;
+    el.body.classList.add('is-trash-open');
+    renderTrashList();
+    window.setTimeout(function () { try { el.trashModal.querySelector('.trash-card').focus(); } catch (err) {} }, 50);
+  }
+
+  function closeTrashModal() {
+    if (state.trashOpen) {
+      state.trashOpen = false;
+      var back = state.trashReturnFocus; state.trashReturnFocus = null;
+      el.trashModal.hidden = true;
+      el.body.classList.remove('is-trash-open');
+      if (back && back.focus) { try { back.focus({ preventScroll: true }); } catch (err) {} }
+    } else {
+      el.trashModal.hidden = true;
+      el.body.classList.remove('is-trash-open');
+    }
+  }
+
+  async function restoreTrashMemory(id) {
+    var m = null;
+    for (var i = 0; i < trashedMemories.length; i++) if (trashedMemories[i].id === id) m = trashedMemories[i];
+    if (!m) return;
+    try {
+      delete m.trashAt;
+      await AfterglowVault.saveEntry(state.vaultKey, cleanStoredMemory(m));
+      await loadVaultData(false);
+      updateTrashUI();
+      showToast('已把这一天放回时间镜头', 2000);
+      scheduleCloudBackup();
+    } catch (err) { showToast('没能恢复：' + (err && err.message ? err.message : '请再试一次'), 2600); }
+  }
+
+  async function purgeTrashMemory(id) {
+    var m = null;
+    for (var i = 0; i < trashedMemories.length; i++) if (trashedMemories[i].id === id) m = trashedMemories[i];
+    if (!m) return;
+    if (!window.confirm('彻底删除《' + m.title + '》？\n它的照片和文字会从本机密文库里清除，不能恢复。')) return;
+    try {
+      for (var j = 0; j < (m.photos || []).length; j++) {
+        if (m.photos[j].displayId) await AfterglowVault.deleteBlob(m.photos[j].displayId);
+        if (m.photos[j].thumbId) await AfterglowVault.deleteBlob(m.photos[j].thumbId);
+      }
+      if (m.voice && m.voice.blobId) await AfterglowVault.deleteBlob(m.voice.blobId);
+      await AfterglowVault.deleteEntry(id);
+      await loadVaultData(false);
+      updateTrashUI();
+      showToast('已彻底删除', 2000);
+      scheduleCloudBackup();
+    } catch (err) { showToast('没能彻底删除：' + (err && err.message ? err.message : '请再试一次'), 2600); }
+  }
+
 
   /* ---------- V3 私密云备份：浏览器直连 GitHub 私密仓（只上传密文） ---------- */
 
@@ -2121,6 +2561,55 @@
     }
   }
 
+  function exportVaultFile() {
+    if (!state.unlocked || !state.vaultKey) { cloudSetStatus('先解锁密文库，再导出加密文件。', 'err'); return; }
+    if (state.cloudBusy) return;
+    setCloudBusy(true);
+    cloudSetStatus('正在准备加密文件…');
+    AfterglowVault.exportRawState().then(function (snapshot) {
+      var data = JSON.stringify(snapshot);
+      var blob = new Blob([data], { type: 'application/json' });
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'afterglow-' + TODAY_STR + '.afterglow';
+      document.body.appendChild(a); a.click(); a.remove();
+      window.setTimeout(function () { URL.revokeObjectURL(a.href); }, 1500);
+      cloudSetStatus('已导出加密文件 · ' + snapshot.entries.length + ' 段记忆。恢复时需要原主口令。', 'ok');
+      showToast('已导出加密 .afterglow 文件', 1900);
+      setCloudBusy(false);
+    }).catch(function (err) {
+      setCloudBusy(false);
+      cloudSetStatus('没能导出：' + (err && err.message ? err.message : '未知错误'), 'err');
+    });
+  }
+
+  async function importVaultFile(file) {
+    if (!file) return;
+    if (state.cloudBusy) return;
+    cloudSetStatus('正在检查这份 .afterglow 加密文件…');
+    try {
+      if (file.size > 80 * 1024 * 1024) throw new Error('文件超过 80 MB。');
+      var text = await file.text();
+      var snapshot = null;
+      try { snapshot = JSON.parse(text); } catch (err) { throw new Error('INVALID_SNAPSHOT'); }
+      if (!snapshot || snapshot.format !== 'afterglow-vault-snapshot' || snapshot.version !== 1) throw new Error('INVALID_SNAPSHOT');
+      var hasLocal = false;
+      try { hasLocal = !!(await AfterglowVault.getConfig()); } catch (err) {}
+      if (hasLocal && !window.confirm('导入会用这份加密文件覆盖这台设备当前的密文库（包括本机的照片与文字）。确定要导入吗？')) { el.cloudImportInput.value = ''; return; }
+      setCloudBusy(true);
+      var counts = await AfterglowVault.importRawState(snapshot);
+      try { sessionStorage.setItem('afterglow-cloud-flash', '已从 .afterglow 文件导入 ' + counts.entries + ' 段记忆 · 用原主口令解锁'); } catch (err) {}
+      closeCloudModal();
+      showToast('已导入加密文件 · 即将重新上锁', 2200);
+      window.setTimeout(function () { location.reload(); }, 600);
+    } catch (err) {
+      setCloudBusy(false);
+      cloudSetStatus(cloudErrorMessage(err), 'err');
+    } finally {
+      el.cloudImportInput.value = '';
+    }
+  }
+
   /* ---------- V2 全文搜索 ---------- */
 
   function searchTokens(query) {
@@ -2272,7 +2761,7 @@
 
   /* ---------- V2 照片灯箱 ---------- */
 
-  var lb = { open: false, photos: [], index: 0, opener: null };
+  var lb = { open: false, photos: [], index: 0, opener: null, timer: null };
 
   function renderLightbox() {
     var p = lb.photos[lb.index];
@@ -2289,6 +2778,7 @@
 
   function openLightbox(photos, index) {
     if (!photos || !photos.length) return;
+    if (lb.timer) { window.clearInterval(lb.timer); lb.timer = null; }
     lb.photos = photos;
     lb.index = clamp(Number(index) || 0, 0, photos.length - 1);
     lb.opener = document.activeElement;
@@ -2300,6 +2790,7 @@
   }
 
   function closeLightbox() {
+    if (lb.timer) { window.clearInterval(lb.timer); lb.timer = null; }
     if (!lb.open) { el.lightbox.hidden = true; el.body.classList.remove('is-lightbox-open'); return; }
     lb.open = false;
     el.lightbox.hidden = true;
@@ -2313,6 +2804,11 @@
     if (!lb.open) return;
     lb.index = (lb.index + dir + lb.photos.length) % lb.photos.length;
     renderLightbox();
+  }
+
+  function startSlideshow(photos, index) {
+    openLightbox(photos, index || 0);
+    lb.timer = window.setInterval(function () { if (lb.open) stepLightbox(1); }, 3600);
   }
 
   function openLightboxForMemory(m, index) {
@@ -2341,6 +2837,18 @@
 
   el.cloudBtn.addEventListener('click', openCloudModal);
   el.cloudRestoreLink.addEventListener('click', openCloudModal);
+  el.trashBtn.addEventListener('click', openTrashModal);
+  el.capsuleBtn.addEventListener('click', openCapsuleModal);
+  el.capsuleClose.addEventListener('click', closeCapsuleModal);
+  el.capsuleModal.addEventListener('click', function (e) { if (e.target.closest && e.target.closest('[data-action="capsule-close"]')) closeCapsuleModal(); });
+  el.trashClose.addEventListener('click', closeTrashModal);
+  el.trashModal.addEventListener('click', function (e) {
+    if (e.target.closest && e.target.closest('[data-action="trash-close"]')) { closeTrashModal(); return; }
+    var rr = e.target.closest ? e.target.closest('[data-trash-restore]') : null;
+    if (rr) { restoreTrashMemory(rr.getAttribute('data-trash-restore')); return; }
+    var pp = e.target.closest ? e.target.closest('[data-trash-purge]') : null;
+    if (pp) purgeTrashMemory(pp.getAttribute('data-trash-purge'));
+  });
   el.cloudClose.addEventListener('click', closeCloudModal);
   el.cloudModal.addEventListener('click', function (e) {
     if (e.target.closest && e.target.closest('[data-action="cloud-close"]')) closeCloudModal();
@@ -2348,10 +2856,34 @@
   el.cloudConnect.addEventListener('click', connectCloud);
   el.cloudBackup.addEventListener('click', function () { backupCloudNow(false); });
   el.cloudRestore.addEventListener('click', function () { restoreCloud(false); });
+  el.cloudExportFile.addEventListener('click', exportVaultFile);
+  el.cloudImportFile.addEventListener('click', function () { el.cloudImportInput.click(); });
+  el.cloudImportInput.addEventListener('change', function () { importVaultFile(el.cloudImportInput.files[0]); });
   el.cloudDisconnect.addEventListener('click', disconnectCloud);
   el.cloudToken.addEventListener('keydown', function (e) {
     if (e.key === 'Enter') { e.preventDefault(); connectCloud(); }
   });
+
+  el.echoModal.addEventListener('click', function (e) {
+    if (e.target.closest && e.target.closest('[data-action="echo-close"]')) { closeEcho(); return; }
+    var row = e.target.closest ? e.target.closest('[data-echo-id]') : null;
+    if (row) {
+      var id = row.getAttribute('data-echo-id');
+      state.detailReturn = state.view === 'index' ? 'index' : 'lens';
+      closeEcho();
+      navigate('/day/' + encodeURIComponent(id));
+    }
+  });
+  el.echoClose.addEventListener('click', closeEcho);
+  el.echoRandom.addEventListener('click', openRandomMemory);
+  el.bookBtn.addEventListener('click', openBook);
+  el.bookClose.addEventListener('click', closeBook);
+  el.bookModal.addEventListener('click', function (e) {
+    if (e.target.closest && e.target.closest('[data-action="book-close"]')) closeBook();
+  });
+  el.bookYear.addEventListener('change', function () { renderBook(el.bookYear.value); });
+  el.bookPlay.addEventListener('click', playBook);
+  el.bookPrint.addEventListener('click', function () { window.print(); });
 
   el.lensEmpty.addEventListener('click', function (e) {
     if (e.target.closest && e.target.closest('[data-action="open-studio"]')) openStudio();
@@ -2413,6 +2945,8 @@
       }
       return;
     }
+    var ed = e.target.closest ? e.target.closest('[data-action="edit-memory"]') : null;
+    if (ed) { openStudioEdit(state.detailId); return; }
     var del = e.target.closest ? e.target.closest('[data-action="delete-memory"]') : null;
     if (del) { deleteCurrentMemory(state.detailId); return; }
     var back = e.target.closest ? e.target.closest('[data-action="detail-back"]') : null;
@@ -2438,6 +2972,18 @@
   });
 
   window.addEventListener('keydown', function (e) {
+    if (state.capsuleOpen) {
+      if (e.key === 'Escape') { e.preventDefault(); closeCapsuleModal(); }
+      return;
+    }
+    if (state.echoOpen) {
+      if (e.key === 'Escape') { e.preventDefault(); closeEcho(); }
+      return;
+    }
+    if (state.trashOpen) {
+      if (e.key === 'Escape') { e.preventDefault(); closeTrashModal(); }
+      return;
+    }
     if (state.cloudOpen) {
       if (e.key === 'Escape') { e.preventDefault(); closeCloudModal(); }
       return;
@@ -2446,6 +2992,10 @@
       if (e.key === 'Escape') { e.preventDefault(); closeLightbox(); }
       else if (e.key === 'ArrowLeft') { e.preventDefault(); stepLightbox(-1); }
       else if (e.key === 'ArrowRight') { e.preventDefault(); stepLightbox(1); }
+      return;
+    }
+    if (state.bookOpen) {
+      if (e.key === 'Escape') { e.preventDefault(); closeBook(); }
       return;
     }
     if (state.searchOpen) {
@@ -2495,6 +3045,7 @@
 
   async function init() {
     initTheme();
+    if ('serviceWorker' in navigator) { try { navigator.serviceWorker.register('sw.js').catch(function () {}); } catch (err) {} }
     resizeDust();
     kickDust();
 

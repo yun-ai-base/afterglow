@@ -7,6 +7,10 @@
   <meta name="description" content="余温 Afterglow V2 · 把某一天留成一束光的私人时光记忆站：本机密文库、多图工作台与多图排版，可选加密备份到 GitHub 私密仓">
   <title>余温 Afterglow · 把某一天留成一束光</title>
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="assets/icons/afterglow-192.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="余温">
   <script>
     (function () {
       try {
@@ -20,9 +24,9 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="assets/css/fonts.css?v=20261227c">
-  <link rel="stylesheet" href="assets/css/app.css?v=20261227c">
-  <link rel="stylesheet" href="assets/css/v2.css?v=20261227c">
+  <link rel="stylesheet" href="assets/css/fonts.css?v=20261227d">
+  <link rel="stylesheet" href="assets/css/app.css?v=20261227d">
+  <link rel="stylesheet" href="assets/css/v2.css?v=20261227d">
 </head>
 <body data-view="lens" class="is-locked">
   <div class="atmosphere" aria-hidden="true">
@@ -188,7 +192,7 @@
             <div class="eyebrow"><span class="eyebrow-line"></span><span>ALL DAYS</span><span class="eyebrow-cn">年表</span></div>
             <h1>所有走过的日子，<br><span class="h1-accent">都在这里。</span></h1>
           </div>
-          <div class="index-summary"><p><span class="index-count" id="indexCount">12</span> 段记忆，从最近的一天开始往回翻。</p><p>如果不想拖动时间镜头，就沿这条安静的小路慢慢读。</p></div>
+          <div class="index-summary"><p><span class="index-count" id="indexCount">12</span> 段记忆，从最近的一天开始往回翻。</p><p>如果不想拖动时间镜头，就沿这条安静的小路慢慢读。</p><div class="index-tools"><button type="button" class="index-tool-btn" id="bookBtn">年度小书 <span aria-hidden="true">→</span></button><button type="button" class="index-tool-btn" id="capsuleBtn" hidden>时间胶囊 <b id="capsuleCount">0</b></button><button type="button" class="index-tool-btn" id="trashBtn" hidden>回收站 <b id="trashCount">0</b></button></div></div>
         </div>
         <div class="index-list" id="indexList"></div>
       </section>
@@ -243,6 +247,12 @@
                   <label class="field field--wide"><span>小记事 <small>每行一条，可不填</small></span><textarea id="studioNotes" rows="2" maxlength="500" placeholder="14:20  晒了一会儿太阳&#10;16:10  风把窗帘吹起来了"></textarea></label>
                   <label class="field field--wide"><span>想记住的一句话 <small>可不填</small></span><input id="studioQuote" type="text" maxlength="100" placeholder="把某句话也留在这里"></label>
                   <label class="field field--wide"><span>标签 <small>用逗号分开，可不填</small></span><input id="studioTags" type="text" maxlength="80" placeholder="日常、散步、五月"></label>
+                  <label class="field field--wide"><span>时间胶囊 <small>封存到未来？到期前不在时间镜头显示</small></span><input id="studioCapsule" type="date" aria-label="时间胶囊封存日期"></label>
+                  <div class="studio-voice field--wide" id="studioVoiceBox">
+                    <div class="studio-voice-head"><span>语音小记 <small>可选 · 本机加密，随这一天收好</small></span><div class="studio-voice-tools"><button type="button" class="studio-voice-btn" id="studioVoicePick">选择音频</button><button type="button" class="studio-voice-btn" id="studioVoiceRecord" aria-pressed="false">● 录音</button></div></div>
+                    <input type="file" id="studioVoiceInput" accept="audio/*" hidden>
+                    <div class="studio-voice-line"><audio id="studioVoiceAudio" controls preload="metadata" hidden></audio><span id="studioVoiceName">还没有语音小记</span><button type="button" class="studio-voice-remove" id="studioVoiceRemove" hidden>移除</button></div>
+                  </div>
                 </div>
               </section>
 
@@ -344,13 +354,60 @@
 
       <p class="cloud-status" id="cloudStatus" role="status" aria-live="polite"></p>
       <p class="cloud-foot">快照里只有密文、KDF 盐与被封装过的密钥。恢复会用私密仓快照覆盖这台设备当前的密文库；上传则是用本机当前密文库覆盖私密仓快照。</p>
+      <div class="cloud-local"><span>只在本机交接</span><button type="button" class="cloud-quiet" id="cloudExportFile">导出 .afterglow</button><button type="button" class="cloud-quiet" id="cloudImportFile">导入 .afterglow</button><input id="cloudImportInput" type="file" accept=".afterglow,.json,application/json" hidden></div>
     </section>
   </div>
 
-  <script src="assets/js/data.js?v=20261227c"></script>
-  <script src="assets/js/vault.js?v=20261227c"></script>
-  <script src="assets/js/gallery.js?v=20261227c"></script>
-  <script src="assets/js/studio.js?v=20261227c"></script>
-  <script defer src="assets/js/app.js?v=20261227c"></script>
+
+  <!-- V3 · 回收站 -->
+  <div class="trash-layer" id="trashModal" hidden>
+    <div class="trash-scrim" data-action="trash-close"></div>
+    <section class="trash-card" role="dialog" aria-modal="true" aria-labelledby="trashTitle" tabindex="-1">
+      <div class="cloud-top"><div class="eyebrow"><span class="eyebrow-line"></span>RECYCLE BIN · 30 DAYS</div><button class="cloud-close" id="trashClose" type="button" aria-label="关闭回收站">×</button></div>
+      <h2 id="trashTitle">收起来的，还不算告别。</h2>
+      <p class="cloud-lead">移入回收站的记忆，会在这里保留 30 天；到期后自动从本机清除，并更新云端快照。</p>
+      <div class="trash-list" id="trashList"></div>
+      <p class="trash-empty" id="trashEmpty" hidden>回收站是空的。</p>
+    </section>
+  </div>
+
+  <!-- V3 · 那年今日 / 随机重游 -->
+  <div class="echo-layer" id="echoModal" hidden>
+    <div class="echo-scrim" data-action="echo-close"></div>
+    <section class="echo-card" role="dialog" aria-modal="true" aria-labelledby="echoTitle" tabindex="-1">
+      <div class="cloud-top"><div class="eyebrow"><span class="eyebrow-line"></span>THAT DAY · 那年今日</div><button class="cloud-close" id="echoClose" type="button" data-action="echo-close" aria-label="关闭回声">×</button></div>
+      <h2 id="echoTitle">同月同日的旧回声。</h2>
+      <p class="cloud-lead" id="echoSummary"></p>
+      <div class="echo-list" id="echoList"></div>
+      <div class="echo-actions"><button type="button" class="echo-random" id="echoRandom">随机重游一天 <span aria-hidden="true">↺</span></button></div>
+    </section>
+  </div>
+
+  <!-- V3 · 年度小书 / 回忆放映 -->
+  <div class="book-layer" id="bookModal" hidden>
+    <div class="book-scrim" data-action="book-close"></div>
+    <section class="book-card" role="dialog" aria-modal="true" aria-labelledby="bookHeading" tabindex="-1">
+      <div class="cloud-top"><div class="eyebrow"><span class="eyebrow-line"></span>YEAR BOOK · 年度小书</div><button class="cloud-close" id="bookClose" type="button" aria-label="关闭年度小书">×</button></div>
+      <div class="book-controls"><h2 id="bookHeading">把这一年，订成一本小书。</h2><div class="book-actions"><label class="book-year-label" for="bookYear">年份</label><select id="bookYear" aria-label="选择年份"></select><button class="book-btn" id="bookPlay" type="button">回忆放映</button><button class="book-btn" id="bookPrint" type="button">打印 / 存为 PDF</button></div></div>
+      <div class="book-pages" id="bookPages"></div>
+    </section>
+  </div>
+
+  <!-- V3 · 时间胶囊列表 -->
+  <div class="trash-layer" id="capsuleModal" hidden>
+    <div class="trash-scrim" data-action="capsule-close"></div>
+    <section class="trash-card" role="dialog" aria-modal="true" aria-labelledby="capsuleTitle" tabindex="-1">
+      <div class="cloud-top"><div class="eyebrow"><span class="eyebrow-line"></span>TIME CAPSULES · 未来见</div><button class="cloud-close" id="capsuleClose" type="button" data-action="capsule-close" aria-label="关闭时间胶囊">×</button></div>
+      <h2 id="capsuleTitle">有些话，先交给未来。</h2>
+      <p class="cloud-lead">封存中的日子不会出现在时间镜头、搜索或年表里；到了封存日期，它们会自己出现。</p>
+      <div class="trash-list" id="capsuleList"></div>
+      <p class="trash-empty" id="capsuleEmpty" hidden>现在没有等待开启的胶囊。</p>
+    </section>
+  </div>
+  <script src="assets/js/data.js?v=20261227d"></script>
+  <script src="assets/js/vault.js?v=20261227d"></script>
+  <script src="assets/js/gallery.js?v=20261227d"></script>
+  <script src="assets/js/studio.js?v=20261227d"></script>
+  <script defer src="assets/js/app.js?v=20261227d"></script>
 </body>
 </html>
