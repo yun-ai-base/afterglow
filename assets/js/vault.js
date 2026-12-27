@@ -405,6 +405,75 @@
     return null;
   }
 
+  /* 只验证主口令能否解开 config（不改变任何状态），用于设置里修改主口令前的旧口令确认。 */
+  async function verifyPassphrase(passphrase) {
+    var config = await getConfig();
+    if (!config) return false;
+    if (!passphrase) return false;
+    try { await unwrapVaultKey(config.kdf, passphrase); return true; }
+    catch (e) { return false; }
+  }
+
+  /* 申请持久化存储，尽量降低浏览器在磁盘吃紧时清掉密文库的风险。 */
+  async function requestPersist() {
+    try {
+      if (!navigator.storage) return { supported: false, persisted: false };
+      var persisted = navigator.storage.persisted ? await navigator.storage.persisted() : false;
+      if (!persisted && navigator.storage.persist) persisted = await navigator.storage.persist();
+      return { supported: true, persisted: !!persisted };
+    } catch (e) {
+      return { supported: false, persisted: false };
+    }
+  }
+
+  async function storageStatus() {
+    var est = null;
+    try { est = await storageEstimate(); } catch (e) { est = null; }
+    var persisted = false;
+    try { persisted = !!(navigator.storage && navigator.storage.persisted && await navigator.storage.persisted()); } catch (e) {}
+    return {
+      usage: est && typeof est.usage === 'number' ? est.usage : 0,
+      quota: est && typeof est.quota === 'number' ? est.quota : 0,
+      persisted: persisted
+    };
+  }
+
+  /* 明文导出（需先解锁拿到 vaultKey）：把所有记忆连同展示图/缩略图/语音解出来，
+     返回可直接序列化成 JSON 的结构。只在用户明确确认后由调用方下载；本函数不落盘。 */
+  async function exportPlainData(vaultKey) {
+    if (!vaultKey) throw new Error('LOCKED');
+    var entries = await loadEntries(vaultKey);
+    var out = [];
+    for (var i = 0; i < entries.length; i++) {
+      var m = entries[i];
+      var copy = JSON.parse(JSON.stringify(m));
+      for (var j = 0; j < (m.photos || []).length; j++) {
+        var p = m.photos[j];
+        var cp = copy.photos[j];
+        if (p.displayId) {
+          try { cp.displayBase64 = b64(await readBlob(vaultKey, p.displayId)); cp.displayMime = p.mime || 'image/webp'; }
+          catch (e) { cp.displayBase64 = ''; }
+        }
+        if (p.thumbId) {
+          try { cp.thumbBase64 = b64(await readBlob(vaultKey, p.thumbId)); }
+          catch (e) { cp.thumbBase64 = ''; }
+        }
+      }
+      if (m.voice && m.voice.blobId) {
+        try { copy.voiceBase64 = b64(await readBlob(vaultKey, m.voice.blobId)); copy.voiceMime = m.voice.mime || 'audio/webm'; }
+        catch (e) { copy.voiceBase64 = ''; }
+      }
+      out.push(copy);
+    }
+    return {
+      format: 'afterglow-plain-export',
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      warning: '这是未加密的明文备份，包含全部文字与照片。请妥善保管，用完即删。',
+      entries: out
+    };
+  }
+
   window.AfterglowVault = {
     ITERATIONS: ITERATIONS,
     available: function () { return !!(window.crypto && window.crypto.subtle && window.indexedDB); },
@@ -432,6 +501,10 @@
     randomId: randomId,
     normalizeRecovery: normalizeRecovery,
     wipeVault: wipeVault,
-    storageEstimate: storageEstimate
+    storageEstimate: storageEstimate,
+    verifyPassphrase: verifyPassphrase,
+    requestPersist: requestPersist,
+    storageStatus: storageStatus,
+    exportPlainData: exportPlainData
   };
 })();

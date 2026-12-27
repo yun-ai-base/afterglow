@@ -7,6 +7,6 @@
   "scripts": {
     "dev": "node server.mjs",
     "start": "node server.mjs",
-    "check": "node --check assets/js/vault.js && node --check assets/js/gallery.js && node --check assets/js/studio.js && node --check assets/js/app.js"
+    "check": "node --check assets/js/vault.js && node --check assets/js/gallery.js && node --check assets/js/mood.js && node --check assets/js/studio.js && node --check assets/js/app.js && node --check assets/js/focus-trap.js && node --check assets/js/autolock.js && node --check assets/js/draft.js && node --check assets/js/lightbox-touch.js && node --check assets/js/card.js && node --check sw.js"
   }
 }

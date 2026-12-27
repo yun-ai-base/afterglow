@@ -25,8 +25,9 @@
     })();
   </script>
   <link rel="stylesheet" href="assets/css/fonts.css?v=20261227h">
-  <link rel="stylesheet" href="assets/css/app.css?v=20261227h">
-  <link rel="stylesheet" href="assets/css/v2.css?v=20261227h">
+  <link rel="stylesheet" href="assets/css/app.css?v=20261227i">
+  <link rel="stylesheet" href="assets/css/v2.css?v=20261227i">
+  <link rel="stylesheet" href="assets/css/v3.css?v=20261227i">
 </head>
 <body data-view="lens" class="is-locked">
   <div class="atmosphere" aria-hidden="true">
@@ -72,6 +73,7 @@
             </div>
           </div>
           <p class="gate-hint" id="gateHint" hidden></p>
+          <div class="strength gate-strength" id="gateStrength" hidden><span class="strength-bar"><i></i></span><span class="strength-text"></span></div>
           <p class="gate-error" id="gateError" role="alert"></p>
           <button type="submit" class="btn-unlock" id="unlockSubmit"><span id="unlockSubmitLabel">用主口令解锁</span> <span class="btn-arrow" aria-hidden="true">→</span></button>
           <button type="button" class="btn-demo" id="demoEnter">先看公开演示 <span>→</span></button>
@@ -113,6 +115,9 @@
         </button>
         <button class="top-action" id="cloudBtn" type="button" aria-label="私密云备份" title="私密云备份 · GitHub 密文仓">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.2 18.4h9.9a3.7 3.7 0 0 0 .6-7.35 5.55 5.55 0 0 0-10.66-1.4 4.35 4.35 0 0 0 .16 8.75Z"/><path d="M12 11.5v5M9.8 13.7 12 11.5l2.2 2.2"/></svg><span class="top-action-label">云备份</span>
+        </button>
+        <button class="icon-btn" id="settingsBtn" type="button" aria-label="设置" title="设置 · 安全与存储">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h8M16.5 7H20M4 17h3.5M12 17h8"/><circle cx="14" cy="7" r="2.1"/><circle cx="9.6" cy="17" r="2.1"/></svg>
         </button>
         <button class="icon-btn" id="themeToggle" type="button" aria-label="切换到晨雾主题" title="切换昼夜主题">
           <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2.3M12 19.7V22M4.9 4.9l1.7 1.7M17.4 17.4l1.7 1.7M2 12h2.3M19.7 12H22M4.9 19.1l1.7-1.7M17.4 6.6l1.7-1.7"/></svg>
@@ -194,6 +199,8 @@
           </div>
           <div class="index-summary"><p><span class="index-count" id="indexCount">12</span> 段记忆，从最近的一天开始往回翻。</p><p>如果不想拖动时间镜头，就沿这条安静的小路慢慢读。</p><div class="index-tools"><button type="button" class="index-tool-btn" id="bookBtn">年度小书 <span aria-hidden="true">→</span></button><button type="button" class="index-tool-btn" id="capsuleBtn" hidden>时间胶囊 <b id="capsuleCount">0</b></button><button type="button" class="index-tool-btn" id="trashBtn" hidden>回收站 <b id="trashCount">0</b></button></div></div>
         </div>
+        <div class="index-filterbar" id="indexFilterBar" hidden></div>
+        <div class="index-hint" id="indexBackupHint" hidden></div>
         <div class="index-list" id="indexList"></div>
       </section>
 
@@ -208,6 +215,10 @@
       <!-- V2 多图上传工作台 -->
       <section class="view studio-view" id="viewStudio" hidden aria-label="记忆工作台">
         <div class="studio-wrap">
+          <div class="studio-draft-bar" id="studioDraftBar" hidden>
+            <span class="studio-draft-copy"><i></i><span id="studioDraftText">上次还有一份没有保存的草稿。</span></span>
+            <span class="studio-draft-actions"><button type="button" id="studioDraftResume">继续写</button><button type="button" id="studioDraftDiscard">丢弃草稿</button></span>
+          </div>
           <header class="studio-head">
             <div class="studio-head-copy">
               <div class="eyebrow"><span class="eyebrow-line"></span><span>STUDIO</span><span class="eyebrow-cn">多图工作台</span></div>
@@ -215,6 +226,7 @@
               <p>一次收下多张照片，一边调整顺序与排法，一边看它落在页面里的样子。保存的那一刻，文字与每一张照片都会在本机加密。</p>
             </div>
             <div class="studio-head-side">
+              <span class="studio-draft-status" id="studioDraftStatus" hidden></span>
               <span class="vault-badge"><i></i>本机 AES-256-GCM 加密</span>
               <button class="studio-quiet-btn" id="studioQuit" type="button" data-action="studio-cancel">← 回到时间镜头</button>
             </div>
@@ -232,6 +244,7 @@
                   <input type="file" id="studioReplaceInput" accept="image/*" hidden>
                 </div>
                 <div class="studio-processing" id="studioProcessing" hidden><span class="spinner" aria-hidden="true"></span><span id="studioProgressText">正在收下照片…</span></div>
+                <p class="studio-autohint" id="studioAutoHint" hidden></p>
                 <div class="studio-upload-head" id="studioUploadHead" hidden><span>已收下 <b id="studioPhotoCount">0</b> 张照片 · 共 <span id="studioTotalSize">0 KB</span></span><button type="button" id="studioAddMore">＋ 继续添加</button></div>
                 <div class="studio-photos" id="studioPhotos"></div>
                 <p class="studio-help" id="studioPhotoHelp" hidden>拖动左上角的手柄或使用 ‹ › 调整顺序；点星标设为封面。</p>
@@ -275,7 +288,7 @@
 
             <aside class="studio-preview-col" aria-label="实时预览">
               <div class="studio-preview-sticky">
-                <div class="studio-preview-head"><span class="eyebrow"><span class="eyebrow-line"></span>LIVE PREVIEW</span><span id="studioPreviewInfo">自动编排</span></div>
+                <div class="studio-preview-head"><span class="eyebrow"><span class="eyebrow-line"></span>LIVE PREVIEW</span><span id="studioPreviewInfo">自动编排</span><button type="button" class="studio-preview-close" id="studioPreviewClose" aria-label="收起预览">×</button></div>
                 <div class="studio-preview-sheet" id="studioPreview">
                   <div class="sp-meta"><span id="studioPreviewDate"></span><span id="studioPreviewChapter"></span></div>
                   <h2 id="studioPreviewTitle">未命名的一天</h2>
@@ -292,12 +305,20 @@
               </div>
             </aside>
           </div>
+          <div class="studio-mobile-bar" id="studioMobileBar">
+            <button type="button" class="studio-mobile-preview" id="studioMobilePreview">预览这一页</button>
+            <button type="button" class="studio-mobile-save" id="studioMobileSave" disabled>加密保存并显影 <span aria-hidden="true">→</span></button>
+          </div>
         </div>
       </section>
     </main>
   </div>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <div class="idle-warn" id="idleWarn" hidden role="alert">
+    <span class="idle-warn-text" id="idleWarnText">闲置太久，密文库将在 30 秒后自动上锁。</span>
+    <button type="button" id="idleCancel">继续留在余温</button>
+  </div>
 
   <!-- V2 · 搜索浮层 -->
   <div class="search-layer" id="searchLayer" hidden>
@@ -306,6 +327,7 @@
       <div class="search-head"><div><div class="eyebrow"><span class="eyebrow-line"></span>SEARCH IN TIME</div><h2 id="searchHeading">在时间里，找一句话。</h2></div><button class="search-close" id="searchClose" type="button" data-action="search-close" aria-label="关闭搜索">×</button></div>
       <label class="search-box"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.4"/><path d="m16 16 4.4 4.4"/></svg><input id="searchInput" type="search" placeholder="输入一个词、一句话，或一个日期…" autocomplete="off" spellcheck="false"><kbd>/</kbd></label>
       <div class="search-meta"><span id="searchSummary">在标题、正文、小记事与标签里寻找。</span><span>按 Esc 关闭</span></div>
+      <div class="search-filters" id="searchFilters" hidden></div>
       <div class="search-results" id="searchResults"></div>
     </section>
   </div>
@@ -360,6 +382,14 @@
           <button class="cloud-second" id="cloudRestore" type="button">从私密仓恢复</button>
         </div>
         <button class="cloud-quiet" id="cloudDisconnect" type="button">断开连接</button>
+      </div>
+
+      <div class="cloud-conflict" id="cloudConflict" hidden>
+        <p class="cloud-conflict-text" id="cloudConflictText"></p>
+        <div class="cloud-actions">
+          <button class="cloud-primary" id="cloudConflictRestore" type="button">从云端恢复</button>
+          <button class="cloud-second" id="cloudConflictOverwrite" type="button">用本机覆盖云端</button>
+        </div>
       </div>
 
       <p class="cloud-status" id="cloudStatus" role="status" aria-live="polite"></p>
@@ -426,11 +456,95 @@
       <div class="focus-actions"><button type="button" class="book-btn" id="focusCenter">居中</button><button type="button" class="book-btn focus-done" id="focusDone">完成</button></div>
     </section>
   </div>
-  <script src="assets/js/data.js?v=20261227h"></script>
-  <script src="assets/js/vault.js?v=20261227h"></script>
-  <script src="assets/js/gallery.js?v=20261227h"></script>
-  <script src="assets/js/mood.js?v=20261227h"></script>
-  <script src="assets/js/studio.js?v=20261227h"></script>
-  <script defer src="assets/js/app.js?v=20261227h"></script>
+  <!-- V4 · 设置：安全 / 存储 / 明文导出 -->
+  <div class="settings-layer" id="settingsModal" hidden>
+    <div class="settings-scrim" data-action="settings-close"></div>
+    <section class="settings-card" role="dialog" aria-modal="true" aria-labelledby="settingsTitle" tabindex="-1">
+      <div class="cloud-top">
+        <div class="eyebrow"><span class="eyebrow-line"></span>SETTINGS · 设置</div>
+        <button class="cloud-close" id="settingsClose" type="button" aria-label="关闭设置">×</button>
+      </div>
+      <h2 id="settingsTitle">把钥匙、锁与退路，都握在自己手里。</h2>
+      <p class="cloud-lead">这里的每一项都只作用于这台设备，修改立即生效。</p>
+
+      <section class="settings-section">
+        <h3>自动上锁</h3>
+        <p class="settings-note">一段时间不操作，或切到后台太久，密文库会自动上锁并清空屏幕内容；上锁前会留出 30 秒让你选择留下。</p>
+        <div class="settings-row">
+          <label for="setIdle">空闲多久自动上锁</label>
+          <select id="setIdle">
+            <option value="300000">5 分钟</option>
+            <option value="900000">15 分钟（默认）</option>
+            <option value="1800000">30 分钟</option>
+            <option value="0">关闭自动上锁</option>
+          </select>
+        </div>
+        <div class="settings-row">
+          <label for="setHidden">切到后台多久自动上锁</label>
+          <select id="setHidden">
+            <option value="60000">1 分钟</option>
+            <option value="300000">5 分钟（默认）</option>
+            <option value="900000">15 分钟</option>
+            <option value="0">关闭</option>
+          </select>
+        </div>
+      </section>
+
+      <section class="settings-section">
+        <h3>修改主口令</h3>
+        <p class="settings-note">会重新生成资料库密钥（VK）并重新加密全部记忆与照片，同时显示一把新的恢复密钥。旧主口令、旧恢复密钥与旧密文快照都无法再解开新数据。</p>
+        <form id="setPassForm" class="settings-form" autocomplete="off" novalidate>
+          <label for="setOldPass">现在的主口令</label>
+          <input id="setOldPass" type="password" autocomplete="current-password" spellcheck="false">
+          <label for="setNewPass">新的主口令</label>
+          <input id="setNewPass" type="password" autocomplete="new-password" spellcheck="false" placeholder="至少 8 个字符，建议写成一句话">
+          <div class="strength" id="setStrength" hidden><span class="strength-bar"><i></i></span><span class="strength-text"></span></div>
+          <label for="setNewConfirm">再写一遍新主口令</label>
+          <input id="setNewConfirm" type="password" autocomplete="new-password" spellcheck="false">
+          <p class="settings-status" id="setPassStatus" role="status" aria-live="polite"></p>
+          <button type="submit" class="cloud-primary" id="setPassSubmit">验证旧口令并更新</button>
+        </form>
+        <div class="settings-recovery" id="setNewRecovery" hidden>
+          <p class="settings-note">新的主口令与新的恢复密钥已经生效。恢复密钥只显示这一次，请抄下或保存好再确认。</p>
+          <div class="recovery-key" id="setRecoveryKey"></div>
+          <div class="recovery-actions"><button type="button" id="setRecoveryCopy">复制恢复密钥</button><button type="button" id="setRecoveryDownload">保存为 .txt</button></div>
+          <label class="recovery-check"><input type="checkbox" id="setRecoveryAck"><span>我已经把新的恢复密钥收好</span></label>
+          <button type="button" class="cloud-primary" id="setRecoveryDone" disabled>完成</button>
+        </div>
+      </section>
+
+      <section class="settings-section">
+        <h3>本机存储与退路</h3>
+        <p class="settings-note" id="setStorageText">正在读取存储状态…</p>
+        <div class="settings-inline">
+          <button type="button" class="cloud-quiet" id="setPersistBtn">申请持久化存储</button>
+          <span class="settings-status" id="setPersistStatus" role="status" aria-live="polite"></span>
+        </div>
+        <p class="settings-note" id="setBackupText"></p>
+      </section>
+
+      <section class="settings-section">
+        <h3>导出明文备份</h3>
+        <p class="settings-note">把全部记忆、照片与语音导出成一个未加密的 JSON 文件，方便你在离开这个应用时带走自己的东西。文件是明文，请用完即删。加密的 .afterglow 导出仍在「云备份」里。</p>
+        <div class="settings-inline">
+          <input id="setPlainPass" type="password" placeholder="输入主口令确认" autocomplete="current-password" spellcheck="false" aria-label="输入主口令确认导出明文">
+          <button type="button" class="cloud-quiet" id="setPlainExport">导出明文 .json</button>
+        </div>
+        <p class="settings-status" id="setPlainStatus" role="status" aria-live="polite"></p>
+      </section>
+      <p class="cloud-foot">余温 Afterglow · 所有加密与解密只发生在这台设备上。</p>
+    </section>
+  </div>
+
+  <script defer src="assets/js/vault.js?v=20261227i"></script>
+  <script defer src="assets/js/gallery.js?v=20261227i"></script>
+  <script defer src="assets/js/mood.js?v=20261227i"></script>
+  <script defer src="assets/js/focus-trap.js?v=20261227i"></script>
+  <script defer src="assets/js/autolock.js?v=20261227i"></script>
+  <script defer src="assets/js/draft.js?v=20261227i"></script>
+  <script defer src="assets/js/lightbox-touch.js?v=20261227i"></script>
+  <script defer src="assets/js/card.js?v=20261227i"></script>
+  <script defer src="assets/js/studio.js?v=20261227i"></script>
+  <script defer src="assets/js/app.js?v=20261227i"></script>
 </body>
 </html>
