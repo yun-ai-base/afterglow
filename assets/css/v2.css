@@ -695,10 +695,10 @@ body.is-book-open { overflow: hidden; }
 @media print {
   body.is-book-open { overflow: visible; }
   body.is-book-open * { visibility: hidden !important; }
-  .book-layer, .book-layer * { visibility: visible !important; }
+  body.is-book-open #bookModal, body.is-book-open #bookModal * { visibility: visible !important; }
   .book-layer { position: absolute !important; inset: 0 !important; display: block !important; padding: 0 !important; overflow: visible !important; z-index: 9999 !important; }
   .book-scrim, .book-close, .cloud-top, .book-actions { display: none !important; }
-  .book-card { width: 100% !important; max-height: none !important; overflow: visible !important; margin: 0 !important; padding: 0 !important; border: 0 !important; box-shadow: none !important; border-radius: 0 !important; background: var(--bg-soft) !important; color: var(--text) !important; }
+  .book-card { width: 100% !important; max-height: none !important; overflow: visible !important; margin: 0 !important; padding: 0 !important; border: 0 !important; box-shadow: none !important; border-radius: 0 !important; background: #fffaf2 !important; color: #1c2c26 !important; --text: #1c2c26 !important; --text-2: #42544a !important; --muted: #758075 !important; --faint: #929c92 !important; --line: #e0d7c6 !important; --line-strong: #cfc1a9 !important; --accent: #a95836 !important; --accent-strong: #8b4528 !important; --accent-soft: #f4e4d7 !important; --bg-soft: #fffaf2 !important; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
   .book-pages { display: block !important; }
   .book-cover, .book-page { break-inside: avoid; page-break-inside: avoid; }
   .book-page { break-before: page; page-break-before: always; border-top: 0 !important; }
