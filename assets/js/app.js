@@ -232,6 +232,7 @@
     gateMode: 'unlock',
     pendingVault: null,
     pendingRecoveryKey: null,
+    pendingRekey: null,
     searchOpen: false,
     searchReturnFocus: null,
     studioReturn: '/lens',
@@ -1444,7 +1445,17 @@
     }
   }
 
-  function showRecoveryModal(keyText) {
+  function showRecoveryModal(keyText, purpose) {
+    var rekey = purpose === 'rekey';
+    var title = byId('recoveryTitle');
+    var lead = document.querySelector('.recovery-lead');
+    var foot = document.querySelector('.recovery-foot');
+    if (title) title.textContent = rekey ? '新的主口令，也配一把新的恢复密钥。' : '先把这把备用钥匙收好。';
+    if (lead) lead.textContent = rekey
+      ? '旧主口令和旧恢复密钥从此刻起不能再解开新数据。新恢复密钥只显示这一次，请照旧收好。'
+      : '如果忘了主口令，恢复密钥是唯一能带你回来的东西。它只显示这一次；我们不会把它保存在服务器上。';
+    if (foot) foot.textContent = rekey ? '旧的已上传快照不会因此被删除，但新的密钥无法解开新数据。' : '主口令与恢复密钥都丢失后，没有任何办法恢复内容。';
+    el.recoveryContinue.innerHTML = (rekey ? '收好了，用新口令进入' : '收好了，进入我的时光') + ' <span aria-hidden="true">→</span>';
     el.recoveryKeyText.textContent = keyText;
     el.recoverySaved.checked = false;
     el.recoveryContinue.disabled = true;
@@ -1492,15 +1503,16 @@
         gateFail('先用恢复密钥验证一次，再设新的主口令。', el.passphrase);
         return;
       }
-      setGateBusy(true, '正在保存新的主口令…');
+      setGateBusy(true, '正在用新密钥重新加密密文库…');
       try {
-        var newKey = state.pendingRecoveryKey;
-        var changedConfig = await AfterglowVault.changePassphrase(newKey, pass);
+        var prepared = await AfterglowVault.prepareRekey(state.pendingRecoveryKey, pass);
+        state.pendingRekey = prepared;
         state.pendingRecoveryKey = null;
-        await finishVaultUnlock(newKey, changedConfig, { quiet: false, toast: '主口令已更新 · 欢迎回来' });
+        setGateBusy(false);
+        showRecoveryModal(prepared.recoveryKey, 'rekey');
       } catch (err) {
         setGateBusy(false);
-        gateFail('没能保存新主口令：' + (err && err.message ? err.message : '未知错误'));
+        gateFail('没能重新加密密文库（原密文库没有被改动）：' + (err && err.message ? err.message : '未知错误'));
       }
       return;
     }
@@ -1614,18 +1626,28 @@
     showToast('恢复密钥已保存为文本文件。', 1900);
   });
   el.recoveryContinue.addEventListener('click', async function () {
-    if (!state.pendingVault || !el.recoverySaved.checked) return;
+    if (!el.recoverySaved.checked || (!state.pendingVault && !state.pendingRekey)) return;
     el.recoveryContinue.disabled = true;
     var pending = state.pendingVault;
+    var rekey = state.pendingRekey;
     try {
-      await AfterglowVault.saveConfig(pending.config);
-      state.vaultConfig = pending.config;
-      state.pendingVault = null;
+      if (pending) {
+        await AfterglowVault.saveConfig(pending.config);
+        state.vaultConfig = pending.config;
+        state.pendingVault = null;
+        hideRecoveryModal();
+        await finishVaultUnlock(pending.key, pending.config, { quiet: false, toast: '密文库建好了 · 从第一组照片开始', created: true });
+        return;
+      }
+      await AfterglowVault.commitRekey(rekey);
+      state.pendingRekey = null;
+      state.vaultConfig = rekey.config;
       hideRecoveryModal();
-      await finishVaultUnlock(pending.key, pending.config, { quiet: false, toast: '密文库建好了 · 从第一组照片开始', created: true });
+      await finishVaultUnlock(rekey.key, rekey.config, { quiet: false, toast: '主口令与恢复密钥已更新 · 欢迎回来' });
+      scheduleCloudBackup();
     } catch (err) {
       el.recoveryContinue.disabled = false;
-      showToast('没能保存密文库：' + (err && err.message ? err.message : '未知错误'), 3000);
+      showToast('没能保存新的密文库：' + (err && err.message ? err.message : '未知错误'), 3000);
     }
   });
 
@@ -1852,6 +1874,9 @@
       var target = cloudTokenPresent() && state.unlocked ? el.cloudBackup : (cloudTokenPresent() ? el.cloudRestore : el.cloudToken);
       try { target.focus(); } catch (err) {}
     }, 50);
+    if (state.gateMode === 'setup' && !state.vaultConfig && state.cloud && state.cloud.remotePresent) {
+      window.setTimeout(function () { if (state.cloudOpen) restoreCloud(true); }, 300);
+    }
   }
 
   function closeCloudModal() {
@@ -1952,7 +1977,14 @@
       el.cloudToken.value = '';
       setCloudBusy(false);
       updateCloudUI();
-      if (remoteFile) cloudSetStatus('已连接。私密仓里已有一份密文快照：可以「从私密仓恢复」本机，或「立即加密备份」用本机覆盖云端。', 'ok');
+      if (remoteFile) {
+        if (!state.vaultConfig && !state.unlocked) {
+          cloudSetStatus('已连接。正在把这台设备恢复到私密仓里的密文库…', 'ok');
+          window.setTimeout(function () { restoreCloud(true); }, 300);
+        } else {
+          cloudSetStatus('已连接。私密仓里已有一份密文快照：可以「从私密仓恢复」本机，或「立即加密备份」用本机覆盖云端。', 'ok');
+        }
+      }
       else {
         cloudSetStatus(state.unlocked ? '已连接。正在第一次加密备份…' : '已连接。私密仓目前是空的。', 'ok');
         if (state.unlocked) scheduleCloudBackup();
@@ -1995,20 +2027,32 @@
       var bytes = cloudEncoder.encode(JSON.stringify(snap));
       if (bytes.length > 72 * 1024 * 1024) throw new Error('密文库快照超过 72 MB，这次没有上传。');
       var content = cloudBase64FromBytes(bytes);
-      var existing = null;
-      try { existing = await ghApi('/repos/' + CLOUD_OWNER + '/' + CLOUD_REPO + '/contents/' + CLOUD_FILE + '?ref=' + CLOUD_BRANCH, { method: 'GET' }, token); }
-      catch (readErr) { if (readErr.status !== 404) throw readErr; }
-      var payload = { message: 'vault: encrypted snapshot ' + new Date().toISOString(), content: content, branch: CLOUD_BRANCH };
-      if (existing && existing.sha) payload.sha = existing.sha;
-      var result = await ghApi('/repos/' + CLOUD_OWNER + '/' + CLOUD_REPO + '/contents/' + CLOUD_FILE, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
+      var repoBase = '/repos/' + CLOUD_OWNER + '/' + CLOUD_REPO;
+      var postJson = function (path, body) { return ghApi(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }, token); };
+      var headRef = await ghApi(repoBase + '/git/ref/heads/' + CLOUD_BRANCH, { method: 'GET' }, token);
+      var headSha = headRef && headRef.object && headRef.object.sha;
+      if (!headSha) throw new Error('没能读取私密仓的 main 分支。');
+      var headCommit = await ghApi(repoBase + '/git/commits/' + headSha, { method: 'GET' }, token);
+      var baseTree = headCommit && headCommit.tree && headCommit.tree.sha;
+      if (!baseTree) throw new Error('没能读取私密仓的树。');
+      var blob = await postJson(repoBase + '/git/blobs', { content: content, encoding: 'base64' });
+      var tree = await postJson(repoBase + '/git/trees', { base_tree: baseTree, tree: [{ path: CLOUD_FILE, mode: '100644', type: 'blob', sha: blob.sha }] });
+      var snapNow = new Date().toISOString();
+      var rootCommit = await postJson(repoBase + '/git/commits', {
+        message: 'vault: encrypted snapshot ' + snapNow,
+        tree: tree.sha,
+        parents: [],
+        author: { name: 'Afterglow', email: 'afterglow@local', date: snapNow },
+        committer: { name: 'Afterglow', email: 'afterglow@local', date: snapNow }
+      });
+      await ghApi(repoBase + '/git/refs/heads/' + CLOUD_BRANCH, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sha: rootCommit.sha, force: true })
       }, token);
-      state.cloud.lastSyncAt = new Date().toISOString();
-      state.cloud.lastCommitSha = (result && result.commit && result.commit.sha) || null;
+      state.cloud.lastSyncAt = snapNow;
+      state.cloud.lastCommitSha = rootCommit.sha;
       state.cloud.remotePresent = true;
-      state.cloud.remoteSha = (result && result.content && result.content.sha) || state.cloud.remoteSha || null;
+      state.cloud.remoteSha = blob.sha;
       state.cloud.lastCount = snap.entries.length;
       state.cloud.lastBlobCount = snap.blobs.length;
       await AfterglowVault.putSetting('github_sync', state.cloud);
@@ -2027,14 +2071,14 @@
     }
   }
 
-  async function restoreCloud() {
+  async function restoreCloud(skipConfirm) {
     if (state.cloudBusy || !cloudTokenPresent()) { if (!cloudTokenPresent()) cloudSetStatus('先连接私密仓。', 'err'); return; }
     var hasLocal = false;
     try { hasLocal = !!(await AfterglowVault.getConfig()); } catch (err) {}
     var warning = hasLocal
       ? '从私密仓恢复会用云端快照覆盖这台设备当前的密文库（包括本机的照片与文字）。\n\n确定要恢复吗？'
       : '从私密仓恢复会把这台设备变成云端密文库的副本。\n\n确定要恢复吗？';
-    if (!window.confirm(warning)) return;
+    if (!skipConfirm && !window.confirm(warning)) return;
     setCloudBusy(true);
     cloudSetStatus('正在读取私密仓里的密文快照…');
     try {
@@ -2303,7 +2347,7 @@
   });
   el.cloudConnect.addEventListener('click', connectCloud);
   el.cloudBackup.addEventListener('click', function () { backupCloudNow(false); });
-  el.cloudRestore.addEventListener('click', restoreCloud);
+  el.cloudRestore.addEventListener('click', function () { restoreCloud(false); });
   el.cloudDisconnect.addEventListener('click', disconnectCloud);
   el.cloudToken.addEventListener('keydown', function (e) {
     if (e.key === 'Enter') { e.preventDefault(); connectCloud(); }

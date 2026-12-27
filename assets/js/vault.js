@@ -205,13 +205,60 @@
     }
   }
 
-  async function changePassphrase(vaultKey, newPassphrase) {
-    var config = await getConfig();
-    if (!config) throw new Error('NO_VAULT');
-    var kdf = await wrapVaultKey(vaultKey, newPassphrase, ITERATIONS);
-    config.kdf = { name: 'PBKDF2-SHA-256', iterations: ITERATIONS, salt: kdf.salt, wrappedKey: { iv: kdf.iv, data: kdf.data } };
-    await saveConfig(config);
-    return config;
+  /* 恢复流程里的“改主口令”必须换一把新 VK，并把全部密文用新 VK 重新加密；
+     只重新封装旧 VK 的话，旧快照里的旧 config 仍然能解出同一把 VK。 */
+  async function prepareRekey(oldVaultKey, newPassphrase) {
+    assertCrypto();
+    var oldConfig = await getConfig();
+    if (!oldConfig) throw new Error('NO_VAULT');
+    if (String(newPassphrase).trim().length < 8) {
+      var weak = new Error('WEAK_PASSPHRASE'); weak.code = 'WEAK_PASSPHRASE'; throw weak;
+    }
+    var newVaultKey = await getCrypto().subtle.generateKey({ name: 'AES-GCM', length: 256 }, true, ['encrypt', 'decrypt']);
+    var newRecoveryKey = makeRecoveryKey();
+    var kdf = await wrapVaultKey(newVaultKey, newPassphrase, ITERATIONS);
+    var recovery = await wrapVaultKey(newVaultKey, normalizeRecovery(newRecoveryKey), ITERATIONS);
+    var newConfig = {
+      version: 2,
+      createdAt: oldConfig.createdAt || new Date().toISOString(),
+      rekeyedAt: new Date().toISOString(),
+      kdf: { name: 'PBKDF2-SHA-256', iterations: ITERATIONS, salt: kdf.salt, wrappedKey: { iv: kdf.iv, data: kdf.data } },
+      recovery: { salt: recovery.salt, iterations: recovery.iterations, wrappedKey: { iv: recovery.iv, data: recovery.data } }
+    };
+    var db = await openDB();
+    var tx = db.transaction(['entries', 'blobs'], 'readonly');
+    var oldEntries = await requestToPromise(tx.objectStore('entries').getAll());
+    var oldBlobs = await requestToPromise(tx.objectStore('blobs').getAll());
+    var newEntries = [];
+    var newBlobs = [];
+    try {
+      for (var i = 0; i < oldEntries.length; i++) {
+        var memory = await decryptJSON(oldVaultKey, oldEntries[i]);
+        var er = await encryptJSON(newVaultKey, memory);
+        newEntries.push({ id: oldEntries[i].id, iv: er.iv, data: er.data });
+      }
+      for (var j = 0; j < oldBlobs.length; j++) {
+        var plain = await decryptBytes(oldVaultKey, oldBlobs[j]);
+        var br = await encryptBytes(newVaultKey, plain);
+        newBlobs.push({ id: oldBlobs[j].id, iv: br.iv, data: br.data });
+      }
+    } catch (err) {
+      var fail = new Error('REKEY_DECRYPT_FAILED'); fail.code = 'REKEY_DECRYPT_FAILED'; throw fail;
+    }
+    return { key: newVaultKey, config: newConfig, recoveryKey: newRecoveryKey, entries: newEntries, blobs: newBlobs, counts: { entries: newEntries.length, blobs: newBlobs.length } };
+  }
+
+  async function commitRekey(prepared) {
+    if (!prepared || !prepared.config || !Array.isArray(prepared.entries) || !Array.isArray(prepared.blobs)) throw new Error('INVALID_REKEY');
+    var db = await openDB();
+    var tx = db.transaction(['meta', 'entries', 'blobs'], 'readwrite');
+    tx.objectStore('entries').clear();
+    tx.objectStore('blobs').clear();
+    prepared.entries.forEach(function (r) { tx.objectStore('entries').put(r, r.id); });
+    prepared.blobs.forEach(function (r) { tx.objectStore('blobs').put(r, r.id); });
+    tx.objectStore('meta').put(prepared.config, 'config');
+    await txDone(tx);
+    return { entries: prepared.entries.length, blobs: prepared.blobs.length };
   }
 
   async function encryptBytes(vaultKey, bytes) {
@@ -364,7 +411,8 @@
     createVault: createVault,
     unlockVault: unlockVault,
     unlockWithRecovery: unlockWithRecovery,
-    changePassphrase: changePassphrase,
+    prepareRekey: prepareRekey,
+    commitRekey: commitRekey,
     getConfig: getConfig,
     saveConfig: saveConfig,
     saveEntry: saveEntry,
