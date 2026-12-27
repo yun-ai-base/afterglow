@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="night">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#081412">
+  <meta name="description" content="余温 Afterglow · 一个把某一天留成一束光的私人时光记忆站原型">
+  <title>余温 Afterglow · 把某一天留成一束光</title>
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <script>
+    (function () {
+      try {
+        var q = new URLSearchParams(location.search).get("theme");
+        var t = (q === "night" || q === "dawn") ? q : localStorage.getItem("afterglow-theme");
+        if (t !== "night" && t !== "dawn") {
+          var h = new Date().getHours();
+          t = (h >= 7 && h < 19) ? "dawn" : "night";
+        }
+        document.documentElement.setAttribute("data-theme", t);
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="assets/css/fonts.css">
+  <link rel="stylesheet" href="assets/css/app.css">
+</head>
+<body data-view="lens" class="is-locked">
+  <div class="atmosphere" aria-hidden="true">
+    <div class="atmo atmo-a"></div>
+    <div class="atmo atmo-b"></div>
+    <div class="atmo atmo-c"></div>
+    <div class="grain"></div>
+    <canvas id="dust" class="dust"></canvas>
+  </div>
+
+  <!-- 门厅：解锁前不展示任何真实内容 -->
+  <section class="gate" id="gate" aria-labelledby="gateTitle">
+    <div class="gate-orbit gate-orbit-a" aria-hidden="true"></div>
+    <div class="gate-orbit gate-orbit-b" aria-hidden="true"></div>
+    <header class="gate-head">
+      <div class="brand brand--static" aria-label="余温 Afterglow">
+        <svg class="brand-mark" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="17.5" fill="none" stroke="currentColor" stroke-opacity=".28"/><path d="M6.5 24.8c5-4.2 9.8-4.5 14.3-1.8 4.2 2.5 8.2 2.1 12.7-1.1" fill="none" stroke="var(--accent)" stroke-width="1.6" stroke-linecap="round"/><circle cx="20" cy="18" r="4.6" fill="var(--accent)"/></svg>
+        <span class="brand-words"><span class="brand-cn">余温</span><span class="brand-en">AFTERGLOW</span></span>
+      </div>
+      <span class="gate-stamp">PRIVATE TIME CAPSULE <i></i> MMXXVI</span>
+    </header>
+    <div class="gate-copy">
+      <div class="eyebrow"><span class="eyebrow-line"></span>A PRIVATE PLACE FOR TIME</div>
+      <h1 id="gateTitle">时间会走远，<br><span class="gate-accent">余温</span>会留下。</h1>
+      <p class="gate-lead">这是一个只属于你的地方。照片、一句话、小记事，交给某一天；它们被加密收好，只在你想念的时候显影。</p>
+      <div class="gate-words" aria-label="可以收下的三种记忆"><span>照片</span><i></i><span>一句话</span><i></i><span>小记事</span></div>
+    </div>
+    <div class="gate-panel">
+      <div class="unlock-card">
+        <div class="unlock-top"><span class="unlock-tag"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="10" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>PRIVATE ENTRY</span><span class="unlock-state"><i></i>门已上锁</span></div>
+        <h2>回到你的时间</h2>
+        <p class="unlock-desc">输入主口令。解锁与解密都只在这台设备上发生。</p>
+        <form id="unlockForm" autocomplete="off" novalidate>
+          <label for="passphrase">主口令</label>
+          <div class="pass-wrap">
+            <input id="passphrase" name="passphrase" type="password" placeholder="写下只有你知道的那句话" autocomplete="current-password" spellcheck="false">
+            <button type="button" id="passToggle" class="pass-toggle" aria-label="显示主口令">显示</button>
+          </div>
+          <p class="gate-error" id="gateError" role="alert"></p>
+          <button type="submit" class="btn-unlock">用主口令解锁 <span>→</span></button>
+          <button type="button" class="btn-demo" id="demoEnter">用演示密钥进入 <span>→</span></button>
+        </form>
+        <div class="unlock-foot"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 5 6v5c0 4.3 2.8 7.7 7 10 4.2-2.3 7-5.7 7-10V6l-7-3Z"/><path d="m9 12 2 2 4-4"/></svg><span>主口令不会上传 · 令牌只负责取回密文</span></div>
+        <p class="prototype-note">高保真原型 · 当前为演示数据，尚未接入真实加密</p>
+      </div>
+    </div>
+    <footer class="gate-foot"><span>余温 AFTERGLOW</span><span>把某一天，留成一束光。<i></i>MMXXVI</span></footer>
+  </section>
+
+  <!-- 私人应用 -->
+  <div class="app" id="app" aria-hidden="true" inert>
+    <header class="topbar" id="topbar">
+      <button class="brand brand--button" id="brandHome" type="button" aria-label="余温 · 回到时间镜头">
+        <svg class="brand-mark" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="17.5" fill="none" stroke="currentColor" stroke-opacity=".28"/><path d="M6.5 24.8c5-4.2 9.8-4.5 14.3-1.8 4.2 2.5 8.2 2.1 12.7-1.1" fill="none" stroke="var(--accent)" stroke-width="1.6" stroke-linecap="round"/><circle cx="20" cy="18" r="4.6" fill="var(--accent)"/></svg>
+        <span class="brand-words"><span class="brand-cn">余温</span><span class="brand-en">AFTERGLOW</span></span>
+      </button>
+      <nav class="main-nav" aria-label="主导航">
+        <button class="nav-link is-active" type="button" data-nav="lens">时间镜头</button>
+        <button class="nav-link" type="button" data-nav="index">年表</button>
+        <button class="nav-link nav-link--echo" type="button" data-action="echo">今日回声 <span class="nav-spark" aria-hidden="true"></span></button>
+      </nav>
+      <div class="top-actions">
+        <span class="device-chip" title="原型演示：本机已解锁"><i></i><span>本机已解锁</span></span>
+        <button class="icon-btn mobile-only" id="mobileEchoBtn" type="button" aria-label="今日回声" title="今日回声">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.4-5.7L4 8.6"/><path d="M4 4v5h5"/><path d="M12 8v4l2.7 1.7"/></svg>
+        </button>
+        <button class="icon-btn mobile-only" id="mobileIndexBtn" type="button" aria-label="打开年表" title="年表">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6h14M5 12h14M5 18h14"/><circle cx="2.7" cy="6" r=".9" fill="currentColor" stroke="none"/><circle cx="2.7" cy="12" r=".9" fill="currentColor" stroke="none"/><circle cx="2.7" cy="18" r=".9" fill="currentColor" stroke="none"/></svg>
+        </button>
+        <button class="icon-btn" id="themeToggle" type="button" aria-label="切换到晨雾主题" title="切换昼夜主题">
+          <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2.3M12 19.7V22M4.9 4.9l1.7 1.7M17.4 17.4l1.7 1.7M2 12h2.3M19.7 12H22M4.9 19.1l1.7-1.7M17.4 6.6l1.7-1.7"/></svg>
+          <svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 15.2A8.2 8.2 0 0 1 8.8 4a8.3 8.3 0 1 0 11.2 11.2Z"/></svg>
+        </button>
+        <button class="icon-btn" id="lockBtn" type="button" aria-label="锁定余温" title="锁定">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="10" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <main class="main" id="main">
+      <!-- 主视图：时间镜头 -->
+      <section class="view lens-view" id="viewLens" aria-label="时间镜头">
+        <div class="lens-top">
+          <div class="hero-copy">
+            <div class="eyebrow"><span class="eyebrow-line"></span><span>TIME LENS</span><span class="eyebrow-cn">时间镜头</span></div>
+            <h1>把某一天，<span class="h1-accent">留成一束光。</span></h1>
+            <p><span class="copy-wide">滚动拉近时间，拖动漫游；点一束光，显影那天的全部。</span><span class="copy-tight">左右拖动漫游，双指缩放；点一束光，显影那天的全部。</span></p>
+          </div>
+          <button class="echo-ticket" id="echoTicket" type="button" aria-label="今日回声"></button>
+        </div>
+        <div class="lens" id="lens" tabindex="-1" aria-label="可缩放的时间光轨。滚轮或加减键缩放，左右拖动漫游，选择光点查看记忆。">
+          <div class="lens-year" id="lensYear" aria-hidden="true">2026</div>
+          <div class="lens-aura" aria-hidden="true"></div>
+          <div class="lens-rail" id="lensRail" aria-hidden="true"></div>
+          <div class="lens-ticks" id="lensTicks" aria-hidden="true"></div>
+          <div class="lens-dots" id="lensDots"></div>
+          <div class="lens-today" id="lensToday" aria-hidden="true"><span class="today-label">此刻 <time>12.27</time></span></div>
+          <div class="lens-future" id="lensFuture" aria-hidden="true"><span>日子还在继续</span><i></i></div>
+          <button class="preview-card" id="previewCard" type="button" aria-label="显影这段记忆"></button>
+          <div class="lens-empty" id="lensEmpty" hidden><span>这里还没有被记下的日子。</span><small>拖一拖时间，或者换一个月看看。</small></div>
+          <div class="lens-hint" id="lensHint" aria-hidden="true"><span class="hint-mouse"></span>滚动缩放 <i></i> 拖动漫游</div>
+        </div>
+        <div class="lens-dock">
+          <div class="readout">
+            <span class="readout-cap">视野 · VIEW</span>
+            <div class="readout-main"><span id="readoutMonth">八月</span><span class="readout-year" id="readoutYear">2026</span></div>
+          </div>
+          <div class="lens-tools" role="group" aria-label="时间尺度控制">
+            <button class="tool-btn" id="zoomOut" type="button" aria-label="拉远时间"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
+            <div class="scale-switch" role="group" aria-label="时间尺度">
+              <button class="scale-btn is-active" type="button" data-scale="year">年</button>
+              <button class="scale-btn" type="button" data-scale="month">月</button>
+              <button class="scale-btn" type="button" data-scale="day">日</button>
+            </div>
+            <button class="tool-btn" id="zoomIn" type="button" aria-label="拉近时间"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg></button>
+          </div>
+          <div class="dock-right">
+            <span class="dock-hint">滚轮缩放 · 拖动漫游</span>
+            <button class="today-btn" id="todayBtn" type="button">回到此刻 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v4M12 16v4M4 12h4M16 12h4"/><circle cx="12" cy="12" r="3.2"/></svg></button>
+          </div>
+        </div>
+        <div class="mobile-dock" id="mobileDock">
+          <div class="dial" id="timeDial" role="slider" tabindex="0" aria-label="时间罗盘：左右滑动漫游时间" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50">
+            <span class="dial-ticks" aria-hidden="true"></span>
+            <span class="dial-hand" id="dialHand" aria-hidden="true"></span>
+            <span class="dial-center" aria-hidden="true"><strong id="dialMonth">八月</strong><small id="dialYear">2026</small></span>
+          </div>
+          <div class="dial-info">
+            <span class="dial-kicker">TIME DIAL <i></i> 时间罗盘</span>
+            <div class="mobile-scales scale-switch" role="group" aria-label="时间尺度">
+              <button class="scale-btn is-active" type="button" data-scale="year">年</button>
+              <button class="scale-btn" type="button" data-scale="month">月</button>
+              <button class="scale-btn" type="button" data-scale="day">日</button>
+            </div>
+            <div class="dial-actions"><span class="dial-hint">沿表盘滑动，漫游时间</span><button class="mobile-today" id="mobileToday" type="button">回到此刻 <span>↺</span></button></div>
+          </div>
+        </div>
+        <span class="sr-only" id="lensLive" aria-live="polite"></span>
+      </section>
+
+      <!-- 年表：不依赖手势的阅读方式 -->
+      <section class="view index-view" id="viewIndex" hidden aria-label="年表">
+        <div class="index-head">
+          <div>
+            <div class="eyebrow"><span class="eyebrow-line"></span><span>ALL DAYS</span><span class="eyebrow-cn">年表</span></div>
+            <h1>所有走过的日子，<br><span class="h1-accent">都在这里。</span></h1>
+          </div>
+          <div class="index-summary"><p><span class="index-count" id="indexCount">12</span> 段记忆，从最近的一天开始往回翻。</p><p>如果不想拖动时间镜头，就沿这条安静的小路慢慢读。</p></div>
+        </div>
+        <div class="index-list" id="indexList"></div>
+      </section>
+
+      <!-- 单日显影 -->
+      <section class="view detail-view" id="viewDetail" hidden aria-label="单日记忆">
+        <div class="detail-wrap" id="detailWrap">
+          <div class="detail-gallery" id="detailGallery"></div>
+          <article class="detail-copy" id="detailCopy"></article>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <script src="assets/js/data.js"></script>
+  <script defer src="assets/js/app.js"></script>
+</body>
+</html>

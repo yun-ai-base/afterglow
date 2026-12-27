@@ -1,0 +1,11 @@
+{
+  "name": "afterglow-timeline-prototype",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "余温 Afterglow — 私人时光记忆站的高保真交互原型",
+  "scripts": {
+    "dev": "node server.mjs",
+    "start": "node server.mjs"
+  }
+}

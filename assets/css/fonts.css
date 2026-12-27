@@ -1,0 +1,29 @@
+/* 高保真原型用到的字形子集 · 原始字体均为 SIL Open Font License 1.1 */
+@font-face {
+  font-family: "Afterglow Serif";
+  src: url("../fonts/NotoSerifSC-var.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 400 600;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Afterglow Sans";
+  src: url("../fonts/NotoSansSC-var.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Instrument Serif";
+  src: url("../fonts/InstrumentSerif-italic.woff2") format("woff2");
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Instrument Serif";
+  src: url("../fonts/InstrumentSerif-regular.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+}
