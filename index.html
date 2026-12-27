@@ -24,9 +24,9 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="assets/css/fonts.css?v=20261227g">
-  <link rel="stylesheet" href="assets/css/app.css?v=20261227g">
-  <link rel="stylesheet" href="assets/css/v2.css?v=20261227g">
+  <link rel="stylesheet" href="assets/css/fonts.css?v=20261227h">
+  <link rel="stylesheet" href="assets/css/app.css?v=20261227h">
+  <link rel="stylesheet" href="assets/css/v2.css?v=20261227h">
 </head>
 <body data-view="lens" class="is-locked">
   <div class="atmosphere" aria-hidden="true">
@@ -262,6 +262,15 @@
                 <div class="studio-layouts" id="studioLayouts" role="group" aria-label="多图排版布局"></div>
                 <p class="studio-layout-note" id="studioLayoutNote"></p>
               </section>
+
+              <section class="studio-step" aria-labelledby="studioStep4Title">
+                <div class="step-head"><span class="step-num">04</span><h2 id="studioStep4Title">给这一天一点余温</h2><span class="step-note">可不填 · 只留在这一页</span></div>
+                <div class="studio-moods">
+                  <label class="field field--place"><span>地点 <small>可选</small></span><input id="studioPlace" type="text" maxlength="40" placeholder="杭州 · 北山街"></label>
+                  <div class="weather-field"><span class="weather-label">天气 <small>可选</small></span><div class="weather-options" id="studioWeathers" role="group" aria-label="天气"></div></div>
+                </div>
+                <div class="palette-editor"><div class="palette-editor-head"><span>那天的颜色</span><button type="button" id="studioPaletteAuto">自动取色</button></div><div class="palette-chips" id="studioPalette"></div></div>
+              </section>
             </div>
 
             <aside class="studio-preview-col" aria-label="实时预览">
@@ -417,10 +426,11 @@
       <div class="focus-actions"><button type="button" class="book-btn" id="focusCenter">居中</button><button type="button" class="book-btn focus-done" id="focusDone">完成</button></div>
     </section>
   </div>
-  <script src="assets/js/data.js?v=20261227g"></script>
-  <script src="assets/js/vault.js?v=20261227g"></script>
-  <script src="assets/js/gallery.js?v=20261227g"></script>
-  <script src="assets/js/studio.js?v=20261227g"></script>
-  <script defer src="assets/js/app.js?v=20261227g"></script>
+  <script src="assets/js/data.js?v=20261227h"></script>
+  <script src="assets/js/vault.js?v=20261227h"></script>
+  <script src="assets/js/gallery.js?v=20261227h"></script>
+  <script src="assets/js/mood.js?v=20261227h"></script>
+  <script src="assets/js/studio.js?v=20261227h"></script>
+  <script defer src="assets/js/app.js?v=20261227h"></script>
 </body>
 </html>

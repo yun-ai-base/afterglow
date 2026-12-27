@@ -1343,6 +1343,12 @@
     copy += '<div class="date-lockup"><span class="date-day">' + pad2(p.d) + '</span><span class="date-rest"><span class="date-month">' + MONTHS_EN[p.m - 1] + ' <b>/</b> ' + p.y + '</span><span class="date-week">' + esc(m.weekday) + '</span></span></div>';
     copy += '<h1 class="detail-title">' + esc(m.title) + '</h1>';
     if (m.lede) copy += '<p class="detail-lede">' + esc(m.lede) + '</p>';
+    if (m.weather || m.place) {
+      copy += '<div class="detail-atmosphere">';
+      if (m.weather && window.AfterglowMood && window.AfterglowMood.get(m.weather)) copy += '<span class="detail-weather">' + window.AfterglowMood.svg(m.weather, 'weather-icon') + esc(window.AfterglowMood.label(m.weather)) + '</span>';
+      if (m.place) copy += '<span class="detail-place"><svg class="place-pin" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s7-6.3 7-12a7 7 0 1 0-14 0c0 5.7 7 12 7 12Z"/><circle cx="12" cy="9" r="2.3"/></svg>' + esc(m.place) + '</span>';
+      copy += '</div>';
+    }
     if (m.body && m.body.length) copy += '<div class="detail-prose">' + m.body.map(function (par) { return '<p>' + esc(par) + '</p>'; }).join('') + '</div>';
     if (m.quote) copy += '<blockquote class="detail-quote">“' + esc(m.quote) + '”</blockquote>';
     if (m.voice && m.voice.src) copy += '<div class="detail-voice"><span class="detail-voice-label">那天的声音</span><audio controls preload="metadata" src="' + esc(m.voice.src) + '"></audio></div>';
@@ -1945,6 +1951,7 @@
       date: m.date, title: m.title, chapter: m.chapter, lede: m.lede,
       body: m.body || [], notes: m.notes || [], quote: m.quote || '',
       tags: m.tags || [], layout: m.layout || 'auto', palette: m.palette || [],
+      place: m.place || '', weather: m.weather || '',
       photos: (m.photos || []).map(function (p) {
         return { id: p.id, displayId: p.displayId, thumbId: p.thumbId, width: p.width, height: p.height, mime: p.mime || 'image/webp', caption: p.caption || '', alt: p.alt || '', palette: p.palette || null, focusX: p.focusX == null ? 50 : p.focusX, focusY: p.focusY == null ? 50 : p.focusY, cropZoom: p.cropZoom || 1 };
       })
@@ -2006,6 +2013,7 @@
       date: draft.date, title: draft.title, chapter: draft.chapter,
       lede: draft.lede, body: draft.body, notes: draft.notes,
       quote: draft.quote || '', tags: draft.tags, layout: draft.layout,
+      place: draft.place || '', weather: draft.weather || '',
       palette: draft.palette, photos: photos
     };
     if (draft.capsuleUntil) memory.capsuleUntil = draft.capsuleUntil;
@@ -2084,7 +2092,7 @@
         body: (m.body || []).join('\n\n'),
         notes: (m.notes || []).map(function (n) { return (n.time ? n.time + '  ' : '') + n.text; }).join('\n'),
         quote: m.quote || '', tags: (m.tags || []).join('、'), layout: m.layout || 'auto',
-        capsuleUntil: m.capsuleUntil || ''
+        capsuleUntil: m.capsuleUntil || '', place: m.place || '', weather: m.weather || '', palette: m.palette || null
       }
     };
     navigate('/studio');
@@ -2742,7 +2750,7 @@
   function searchMemories(tokens, query) {
     var out = [];
     memories.forEach(function (m) {
-      var hay = [m.title || '', m.lede || '', (m.body || []).join(' '), m.quote || '', (m.notes || []).map(function (n) { return n.text; }).join(' '), (m.tags || []).join(' '), m.chapter || '', m.date.replace(/-/g, '.'), m.date].join('\n').toLowerCase();
+      var hay = [m.title || '', m.lede || '', (m.body || []).join(' '), m.quote || '', (m.notes || []).map(function (n) { return n.text; }).join(' '), (m.tags || []).join(' '), m.chapter || '', m.date.replace(/-/g, '.'), m.date, m.place || '', (window.AfterglowMood ? window.AfterglowMood.label(m.weather) : '')].join('\n').toLowerCase();
       if (!tokens.every(function (t) { return hay.indexOf(t) >= 0; })) return;
       var score = 0;
       tokens.forEach(function (t) {

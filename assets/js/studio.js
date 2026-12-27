@@ -4,7 +4,7 @@
   var MAX_PHOTOS = 24;
   var MAX_FILE_BYTES = 60 * 1024 * 1024;
   var api = null;
-  var st = { active: false, editingId: null, focusUid: null, photos: [], layout: 'auto', busy: false, saving: false, dragUid: null, dragArmed: null, date: '', baselineSig: '', voice: null, recorder: null, recStream: null, recChunks: [], recording: false, ignoreRecStop: false };
+  var st = { active: false, editingId: null, focusUid: null, photos: [], layout: 'auto', busy: false, saving: false, dragUid: null, dragArmed: null, date: '', baselineSig: '', voice: null, weather: '', palette: null, paletteDirty: false, recorder: null, recStream: null, recChunks: [], recording: false, ignoreRecStop: false };
   var el = {};
 
   function $(id) { return document.getElementById(id); }
@@ -45,6 +45,10 @@
     el.quote = $('studioQuote');
     el.tags = $('studioTags');
     el.capsule = $('studioCapsule');
+    el.place = $('studioPlace');
+    el.weathers = $('studioWeathers');
+    el.palette = $('studioPalette');
+    el.paletteAuto = $('studioPaletteAuto');
     el.voiceBox = $('studioVoiceBox');
     el.voiceInput = $('studioVoiceInput');
     el.voicePick = $('studioVoicePick');
@@ -190,8 +194,12 @@
     el.quote.value = '';
     el.tags.value = '';
     el.capsule.value = '';
+    el.place.value = '';
+    st.weather = ''; st.palette = null; st.paletteDirty = false;
     el.file.value = '';
     clearError();
+    setWeatherButton();
+    renderPaletteEditor();
   }
 
   function setLayout(layout) {
@@ -204,13 +212,57 @@
     updatePreview();
   }
 
+  function buildWeathers() {
+    if (!el.weathers || !window.AfterglowMood) return;
+    el.weathers.innerHTML = window.AfterglowMood.list.map(function (w) {
+      return '<button type="button" class="weather-option" data-weather="' + w.id + '" aria-pressed="false" title="' + esc(w.label) + '">' + window.AfterglowMood.svg(w.id) + '<span>' + esc(w.label) + '</span></button>';
+    }).join('');
+  }
+
+  function setWeatherButton() {
+    if (!el.weathers) return;
+    $$('.weather-option', el.weathers).forEach(function (b) {
+      var on = b.getAttribute('data-weather') === st.weather;
+      b.classList.toggle('is-active', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+  }
+
+  function hexColor(v, fallback) {
+    var s = String(v || '').trim();
+    if (/^#[0-9a-f]{3}$/i.test(s)) s = '#' + s[1] + s[1] + s[2] + s[2] + s[3] + s[3];
+    return /^#[0-9a-f]{6}$/i.test(s) ? s.toLowerCase() : (fallback || '#e8ae64');
+  }
+
+  function currentPalette() {
+    if (st.palette && st.palette.length) return st.palette;
+    if (st.photos[0] && st.photos[0].palette && st.photos[0].palette.length) return st.photos[0].palette;
+    return ['#e8ae64', '#7fa093', '#243a34'];
+  }
+
+  function renderPaletteEditor() {
+    if (!el.palette) return;
+    var p = currentPalette();
+    el.palette.innerHTML = [0, 1, 2].map(function (i) {
+      var c = hexColor(p[i], i === 0 ? '#e8ae64' : i === 1 ? '#7fa093' : '#243a34');
+      return '<label class="palette-chip" title="选择第 ' + (i + 1) + ' 个颜色"><input type="color" data-palette-index="' + i + '" value="' + c + '" aria-label="第 ' + (i + 1) + ' 个颜色"><span style="background:' + c + '"></span></label>';
+    }).join('');
+  }
+
+  function syncPaletteAfterPhotos() {
+    if (st.paletteDirty) return;
+    st.palette = st.photos[0] && st.photos[0].palette ? st.photos[0].palette.slice(0, 3) : null;
+    renderPaletteEditor();
+  }
+
   function $$(sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); }
 
   function currentSignature() {
     return JSON.stringify({
       id: st.editingId, date: el.date.value, chapter: el.chapter.value, title: el.title.value,
       lede: el.lede.value, body: el.body.value, notes: el.notes.value, quote: el.quote.value,
-      tags: el.tags.value, layout: st.layout,
+      tags: el.tags.value, layout: st.layout, place: el.place.value, weather: st.weather,
+      palette: st.palette ? st.palette.join(',') : '',
       photos: st.photos.map(function (p) { return [p.uid, p.origId || '', p.caption || '']; })
     });
   }
@@ -238,7 +290,10 @@
     var chapter = el.chapter.value.trim() || '日常 · 某一页';
     el.previewTitle.textContent = title;
     el.previewLede.textContent = lede;
-    el.previewDate.textContent = date;
+    var moodBits = '';
+    if (st.weather && window.AfterglowMood) moodBits += ' · ' + window.AfterglowMood.label(st.weather);
+    if (el.place.value.trim()) moodBits += ' · ' + el.place.value.trim();
+    el.previewDate.textContent = date + moodBits;
     el.previewChapter.textContent = chapter;
     el.previewEmpty.hidden = st.photos.length > 0;
     el.previewGallery.hidden = st.photos.length === 0;
@@ -282,6 +337,7 @@
     el.photos.innerHTML = st.photos.map(photoCardHTML).join('');
     el.photoCount.textContent = String(st.photos.length);
     if (el.totalSize) { var ts = 0; st.photos.forEach(function (p) { ts += (p.displayBlob ? p.displayBlob.size : 0) + (p.thumbBlob ? p.thumbBlob.size : 0); }); el.totalSize.textContent = kb(ts); }
+    syncPaletteAfterPhotos();
     el.uploadHead.hidden = st.photos.length === 0;
     el.photoHelp.hidden = st.photos.length < 2;
   }
@@ -589,7 +645,9 @@
       layout: st.layout,
       capsuleUntil: el.capsule.value || '',
       voice: st.voice ? { id: st.voice.id || null, blob: st.voice.blob, mime: st.voice.mime, name: st.voice.name, duration: 0 } : null,
-      palette: (st.photos[0] && st.photos[0].palette) || ['#e8ae64', '#7fa093', '#243a34'],
+      palette: currentPalette(),
+      place: el.place.value.trim(),
+      weather: st.weather || '',
       id: st.editingId || null,
       photos: st.photos.map(function (p) {
         return { id: p.origId || null, uid: p.uid, name: p.name, width: p.width, height: p.height, caption: p.caption.trim(), palette: p.palette, focusX: p.focusX == null ? 50 : p.focusX, focusY: p.focusY == null ? 50 : p.focusY, cropZoom: p.cropZoom || 1, displayBlob: p.displayBlob, thumbBlob: p.thumbBlob };
@@ -634,7 +692,10 @@
     el.photos.innerHTML = '';
     el.previewGallery.innerHTML = '';
     el.date.value = api.today || localDay(new Date());
-    [el.title, el.lede, el.chapter, el.body, el.notes, el.quote, el.tags, el.capsule].forEach(function (i) { i.value = ''; });
+    [el.title, el.lede, el.chapter, el.body, el.notes, el.quote, el.tags, el.capsule, el.place].forEach(function (i) { i.value = ''; });
+    st.weather = ''; st.palette = null; st.paletteDirty = false;
+    setWeatherButton();
+    renderPaletteEditor();
     el.save.disabled = true;
     st.layout = 'auto';
     setLayoutButton('auto');
@@ -672,6 +733,12 @@
     el.quote.value = f.quote || '';
     el.tags.value = f.tags || '';
     el.capsule.value = f.capsuleUntil || '';
+    el.place.value = f.place || '';
+    st.weather = window.AfterglowMood && window.AfterglowMood.get(f.weather) ? f.weather : '';
+    st.palette = Array.isArray(f.palette) && f.palette.length ? f.palette.slice(0, 3) : null;
+    st.paletteDirty = !!f.palette;
+    setWeatherButton();
+    renderPaletteEditor();
     st.layout = window.AfterglowGallery && window.AfterglowGallery.isValid(f.layout) ? f.layout : 'auto';
     setLayoutButton(st.layout);
     st.photos = (payload.photos || []).map(function (p) {
@@ -786,6 +853,10 @@
     el.focusModal.addEventListener('click', function (e) { if (e.target.closest && e.target.closest('[data-action="focus-close"]')) closeFocus(); });
     el.save.addEventListener('click', handleSave);
     el.voiceInput.addEventListener('change', function () { addVoiceFile(el.voiceInput.files[0]); });
+    el.place.addEventListener('input', updatePreview);
+    el.weathers.addEventListener('click', function (e) { var wb = e.target.closest ? e.target.closest('[data-weather]') : null; if (!wb) return; var wid = wb.getAttribute('data-weather'); st.weather = st.weather === wid ? '' : wid; setWeatherButton(); updatePreview(); });
+    el.palette.addEventListener('input', function (e) { var pc = e.target.closest ? e.target.closest('[data-palette-index]') : null; if (!pc) return; var arr = $$('input[type=color]', el.palette).map(function (i) { return hexColor(i.value); }); st.palette = arr; st.paletteDirty = true; $$('span', el.palette).forEach(function (s, i) { s.style.background = arr[i]; }); });
+    el.paletteAuto.addEventListener('click', function () { st.paletteDirty = false; st.palette = null; renderPaletteEditor(); });
     el.voicePick.addEventListener('click', function () { el.voiceInput.click(); });
     el.voiceRecord.addEventListener('click', toggleRecording);
     el.voiceRemove.addEventListener('click', function () { clearVoice(); updateVoiceUI(); });
@@ -795,6 +866,7 @@
     api = opts || {};
     cacheElements();
     buildLayouts();
+    buildWeathers();
     bind();
     resetFields();
     setLayout('auto');
