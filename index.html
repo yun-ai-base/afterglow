@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#081412">
-  <meta name="description" content="余温 Afterglow · 一个把某一天留成一束光的私人时光记忆站原型">
+  <meta name="description" content="余温 Afterglow V2 · 把某一天留成一束光的私人时光记忆站：本机密文库、多图工作台与多图排版">
   <title>余温 Afterglow · 把某一天留成一束光</title>
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
   <script>
@@ -22,6 +22,7 @@
   </script>
   <link rel="stylesheet" href="assets/css/fonts.css">
   <link rel="stylesheet" href="assets/css/app.css">
+  <link rel="stylesheet" href="assets/css/v2.css">
 </head>
 <body data-view="lens" class="is-locked">
   <div class="atmosphere" aria-hidden="true">
@@ -50,22 +51,30 @@
       <div class="gate-words" aria-label="可以收下的三种记忆"><span>照片</span><i></i><span>一句话</span><i></i><span>小记事</span></div>
     </div>
     <div class="gate-panel">
-      <div class="unlock-card">
-        <div class="unlock-top"><span class="unlock-tag"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="10" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>PRIVATE ENTRY</span><span class="unlock-state"><i></i>门已上锁</span></div>
-        <h2>回到你的时间</h2>
-        <p class="unlock-desc">输入主口令。解锁与解密都只在这台设备上发生。</p>
+      <div class="unlock-card" id="unlockCard">
+        <div class="unlock-top"><span class="unlock-tag"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="10" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>PRIVATE ENTRY</span><span class="unlock-state"><i></i><span id="gateStateText">门已上锁</span></span></div>
+        <h2 id="unlockTitle">回到你的时间</h2>
+        <p class="unlock-desc" id="unlockDesc">输入主口令。解锁与解密都只在这台设备上发生。</p>
         <form id="unlockForm" autocomplete="off" novalidate>
-          <label for="passphrase">主口令</label>
+          <label for="passphrase" id="passLabel">主口令</label>
           <div class="pass-wrap">
             <input id="passphrase" name="passphrase" type="password" placeholder="写下只有你知道的那句话" autocomplete="current-password" spellcheck="false">
             <button type="button" id="passToggle" class="pass-toggle" aria-label="显示主口令">显示</button>
           </div>
+          <div class="confirm-wrap" id="confirmWrap" hidden>
+            <label for="passphraseConfirm">再写一遍</label>
+            <div class="pass-wrap">
+              <input id="passphraseConfirm" name="passphraseConfirm" type="password" placeholder="确认你的主口令" autocomplete="new-password" spellcheck="false">
+            </div>
+          </div>
+          <p class="gate-hint" id="gateHint" hidden></p>
           <p class="gate-error" id="gateError" role="alert"></p>
-          <button type="submit" class="btn-unlock">用主口令解锁 <span>→</span></button>
-          <button type="button" class="btn-demo" id="demoEnter">用演示密钥进入 <span>→</span></button>
+          <button type="submit" class="btn-unlock" id="unlockSubmit"><span id="unlockSubmitLabel">用主口令解锁</span> <span class="btn-arrow" aria-hidden="true">→</span></button>
+          <button type="button" class="btn-demo" id="demoEnter">先看公开演示 <span>→</span></button>
+          <button type="button" class="gate-link" id="recoverLink" hidden>忘记主口令？用恢复密钥 →</button>
         </form>
-        <div class="unlock-foot"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 5 6v5c0 4.3 2.8 7.7 7 10 4.2-2.3 7-5.7 7-10V6l-7-3Z"/><path d="m9 12 2 2 4-4"/></svg><span>主口令不会上传 · 令牌只负责取回密文</span></div>
-        <p class="prototype-note">高保真原型 · 当前为演示数据，尚未接入真实加密</p>
+        <div class="unlock-foot"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 5 6v5c0 4.3 2.8 7.7 7 10 4.2-2.3 7-5.7 7-10V6l-7-3Z"/><path d="m9 12 2 2 4-4"/></svg><span>主口令不会上传 · 图文只在本机加密</span></div>
+        <p class="prototype-note" id="prototypeNote">V2 本机密文库 · 真实 AES-256-GCM 加密</p>
       </div>
     </div>
     <footer class="gate-foot"><span>余温 AFTERGLOW</span><span>把某一天，留成一束光。<i></i>MMXXVI</span></footer>
@@ -90,6 +99,12 @@
         </button>
         <button class="icon-btn mobile-only" id="mobileIndexBtn" type="button" aria-label="打开年表" title="年表">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6h14M5 12h14M5 18h14"/><circle cx="2.7" cy="6" r=".9" fill="currentColor" stroke="none"/><circle cx="2.7" cy="12" r=".9" fill="currentColor" stroke="none"/><circle cx="2.7" cy="18" r=".9" fill="currentColor" stroke="none"/></svg>
+        </button>
+        <button class="top-action" id="searchBtn" type="button" aria-label="搜索记忆" title="搜索记忆（/）">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.4"/><path d="m16 16 4.4 4.4"/></svg><span class="top-action-label">搜索</span>
+        </button>
+        <button class="top-action" id="studioBtn" type="button" aria-label="打开多图上传工作台" title="工作台 · 多图上传">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/><rect x="3.2" y="3.2" width="17.6" height="17.6" rx="5" opacity=".35"/></svg><span class="top-action-label">工作台</span>
         </button>
         <button class="icon-btn" id="themeToggle" type="button" aria-label="切换到晨雾主题" title="切换昼夜主题">
           <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2.3M12 19.7V22M4.9 4.9l1.7 1.7M17.4 17.4l1.7 1.7M2 12h2.3M19.7 12H22M4.9 19.1l1.7-1.7M17.4 6.6l1.7-1.7"/></svg>
@@ -121,7 +136,7 @@
           <div class="lens-today" id="lensToday" aria-hidden="true"><span class="today-label">此刻 <time>12.27</time></span></div>
           <div class="lens-future" id="lensFuture" aria-hidden="true"><span>日子还在继续</span><i></i></div>
           <button class="preview-card" id="previewCard" type="button" aria-label="显影这段记忆"></button>
-          <div class="lens-empty" id="lensEmpty" hidden><span>这里还没有被记下的日子。</span><small>拖一拖时间，或者换一个月看看。</small></div>
+          <div class="lens-empty" id="lensEmpty" hidden><span>这里还没有被记下的日子。</span><small>拖一拖换个时间，或者把新的日子收进来。</small><button class="lens-empty-cta" type="button" data-action="open-studio">打开工作台，收下第一组照片 <span aria-hidden="true">→</span></button></div>
           <div class="lens-hint" id="lensHint" aria-hidden="true"><span class="hint-mouse"></span>滚动缩放 <i></i> 拖动漫游</div>
         </div>
         <div class="lens-dock">
@@ -181,11 +196,124 @@
           <article class="detail-copy" id="detailCopy"></article>
         </div>
       </section>
+
+      <!-- V2 多图上传工作台 -->
+      <section class="view studio-view" id="viewStudio" hidden aria-label="记忆工作台">
+        <div class="studio-wrap">
+          <header class="studio-head">
+            <div class="studio-head-copy">
+              <div class="eyebrow"><span class="eyebrow-line"></span><span>STUDIO</span><span class="eyebrow-cn">多图工作台</span></div>
+              <h1>把新的日子，<span class="h1-accent">排成一页。</span></h1>
+              <p>一次收下多张照片，一边调整顺序与排法，一边看它落在页面里的样子。保存的那一刻，文字与每一张照片都会在本机加密。</p>
+            </div>
+            <div class="studio-head-side">
+              <span class="vault-badge"><i></i>本机 AES-256-GCM 加密</span>
+              <button class="studio-quiet-btn" id="studioQuit" type="button" data-action="studio-cancel">← 回到时间镜头</button>
+            </div>
+          </header>
+
+          <div class="studio-grid">
+            <div class="studio-form-col">
+              <section class="studio-step" aria-labelledby="studioStep1Title">
+                <div class="step-head"><span class="step-num">01</span><h2 id="studioStep1Title">先收下照片</h2><span class="step-note">一次可多选 · 最多 24 张 · 支持拖拽排序</span></div>
+                <div class="studio-drop" id="studioDrop" role="button" tabindex="0" aria-label="上传照片：点击选择或拖入多张图片">
+                  <span class="studio-drop-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 16V4M7.5 8.5 12 4l4.5 4.5"/><path d="M4 15v3.2A1.8 1.8 0 0 0 5.8 20h12.4a1.8 1.8 0 0 0 1.8-1.8V15"/></svg></span>
+                  <span class="studio-drop-copy"><strong>拖入多张照片，或点击选择</strong><small>JPG / PNG / WebP · 本机压缩去 EXIF · 不经过服务器</small></span>
+                  <span class="studio-drop-btn">选择照片 <span>＋</span></span>
+                  <input type="file" id="studioFileInput" accept="image/*" multiple hidden>
+                </div>
+                <div class="studio-processing" id="studioProcessing" hidden><span class="spinner" aria-hidden="true"></span><span id="studioProgressText">正在收下照片…</span></div>
+                <div class="studio-upload-head" id="studioUploadHead" hidden><span>已收下 <b id="studioPhotoCount">0</b> 张照片</span><button type="button" id="studioAddMore">＋ 继续添加</button></div>
+                <div class="studio-photos" id="studioPhotos"></div>
+                <p class="studio-help" id="studioPhotoHelp" hidden>拖动左上角的手柄或使用 ‹ › 调整顺序；点星标设为封面。</p>
+              </section>
+
+              <section class="studio-step" aria-labelledby="studioStep2Title">
+                <div class="step-head"><span class="step-num">02</span><h2 id="studioStep2Title">写下那一天</h2><span class="step-note">只有日期和标题是必填</span></div>
+                <div class="studio-fields">
+                  <label class="field field--date"><span>日期</span><input id="studioDate" type="date" required></label>
+                  <label class="field field--chapter"><span>章节 / 题签</span><input id="studioChapter" type="text" maxlength="24" placeholder="日常 · 某一页"></label>
+                  <label class="field field--wide"><span>标题</span><input id="studioTitle" type="text" maxlength="40" placeholder="给这一天起个名字"></label>
+                  <label class="field field--wide"><span>一句话</span><input id="studioLede" type="text" maxlength="80" placeholder="留在最上面的那一句"></label>
+                  <label class="field field--wide"><span>那天的小记</span><textarea id="studioBody" rows="3" maxlength="2000" placeholder="慢慢写。空一行，会分成另一段。"></textarea></label>
+                  <label class="field field--wide"><span>小记事 <small>每行一条，可不填</small></span><textarea id="studioNotes" rows="2" maxlength="500" placeholder="14:20  晒了一会儿太阳&#10;16:10  风把窗帘吹起来了"></textarea></label>
+                  <label class="field field--wide"><span>想记住的一句话 <small>可不填</small></span><input id="studioQuote" type="text" maxlength="100" placeholder="把某句话也留在这里"></label>
+                  <label class="field field--wide"><span>标签 <small>用逗号分开，可不填</small></span><input id="studioTags" type="text" maxlength="80" placeholder="日常、散步、五月"></label>
+                </div>
+              </section>
+
+              <section class="studio-step" aria-labelledby="studioStep3Title">
+                <div class="step-head"><span class="step-num">03</span><h2 id="studioStep3Title">选一种排法</h2><span class="step-note">会随照片数量自动适配</span></div>
+                <div class="studio-layouts" id="studioLayouts" role="group" aria-label="多图排版布局"></div>
+                <p class="studio-layout-note" id="studioLayoutNote"></p>
+              </section>
+            </div>
+
+            <aside class="studio-preview-col" aria-label="实时预览">
+              <div class="studio-preview-sticky">
+                <div class="studio-preview-head"><span class="eyebrow"><span class="eyebrow-line"></span>LIVE PREVIEW</span><span id="studioPreviewInfo">自动编排</span></div>
+                <div class="studio-preview-sheet" id="studioPreview">
+                  <div class="sp-meta"><span id="studioPreviewDate"></span><span id="studioPreviewChapter"></span></div>
+                  <h2 id="studioPreviewTitle">未命名的一天</h2>
+                  <p id="studioPreviewLede">一句话会出现在这里。</p>
+                  <div class="sp-gallery" id="studioPreviewGallery"></div>
+                  <div class="sp-placeholder" id="studioPreviewEmpty"><span>＋</span><strong>选几张照片，光就会自己排版。</strong><small>每添一张，都能在右边看到它落在哪。</small></div>
+                </div>
+                <p class="studio-error" id="studioError" role="alert"></p>
+                <div class="studio-actions">
+                  <button class="studio-save" id="studioSave" type="button" disabled><span id="studioSaveLabel">加密保存并显影</span><span class="studio-save-arrow" aria-hidden="true">→</span></button>
+                  <button class="studio-cancel" id="studioCancel" type="button" data-action="studio-cancel">取消</button>
+                </div>
+                <p class="studio-save-note"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="10" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg><span>保存后，文字、展示图与缩略图会分别加密写入本机密文库；原图只在本机用来生成它们，不会离开设备。</span></p>
+              </div>
+            </aside>
+          </div>
+        </div>
+      </section>
     </main>
   </div>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <!-- V2 · 搜索浮层 -->
+  <div class="search-layer" id="searchLayer" hidden>
+    <div class="search-scrim" data-action="search-close"></div>
+    <section class="search-panel" role="dialog" aria-modal="true" aria-labelledby="searchHeading" tabindex="-1">
+      <div class="search-head"><div><div class="eyebrow"><span class="eyebrow-line"></span>SEARCH IN TIME</div><h2 id="searchHeading">在时间里，找一句话。</h2></div><button class="search-close" id="searchClose" type="button" data-action="search-close" aria-label="关闭搜索">×</button></div>
+      <label class="search-box"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.4"/><path d="m16 16 4.4 4.4"/></svg><input id="searchInput" type="search" placeholder="输入一个词、一句话，或一个日期…" autocomplete="off" spellcheck="false"><kbd>/</kbd></label>
+      <div class="search-meta"><span id="searchSummary">在标题、正文、小记事与标签里寻找。</span><span>按 Esc 关闭</span></div>
+      <div class="search-results" id="searchResults"></div>
+    </section>
+  </div>
+
+  <!-- V2 · 照片灯箱 -->
+  <div class="lightbox" id="lightbox" hidden role="dialog" aria-modal="true" aria-label="照片大图">
+    <div class="lightbox-scrim" data-action="lightbox-close"></div>
+    <button class="lb-close" id="lbClose" type="button" data-action="lightbox-close" aria-label="关闭大图">×</button>
+    <button class="lb-arrow lb-prev" id="lbPrev" type="button" aria-label="上一张照片">←</button>
+    <figure class="lb-figure"><img id="lbImage" alt=""><figcaption><span id="lbCaption"></span><span class="lb-counter" id="lbCounter"></span></figcaption></figure>
+    <button class="lb-arrow lb-next" id="lbNext" type="button" aria-label="下一张照片">→</button>
+  </div>
+
+  <!-- V2 · 恢复密钥（只在新库创建时展示一次） -->
+  <div class="recovery-layer" id="recoveryModal" hidden>
+    <div class="recovery-scrim"></div>
+    <section class="recovery-card" role="dialog" aria-modal="true" aria-labelledby="recoveryTitle">
+      <div class="eyebrow"><span class="eyebrow-line"></span>ONE-TIME RECOVERY KEY</div>
+      <h2 id="recoveryTitle">先把这把备用钥匙收好。</h2>
+      <p class="recovery-lead">如果忘了主口令，恢复密钥是唯一能带你回来的东西。它只显示这一次；我们不会把它保存在服务器上。</p>
+      <div class="recovery-key" id="recoveryKeyText"></div>
+      <div class="recovery-actions"><button type="button" id="recoveryCopy">复制恢复密钥</button><button type="button" id="recoveryDownload">保存为 .txt</button></div>
+      <label class="recovery-check"><input type="checkbox" id="recoverySaved"><span>我已经把它记下，放在安全的地方</span></label>
+      <button type="button" class="recovery-continue" id="recoveryContinue" disabled>收好了，进入我的时光 <span aria-hidden="true">→</span></button>
+      <p class="recovery-foot">主口令与恢复密钥都丢失后，没有任何办法恢复内容。</p>
+    </section>
+  </div>
+
   <script src="assets/js/data.js"></script>
+  <script src="assets/js/vault.js"></script>
+  <script src="assets/js/gallery.js"></script>
+  <script src="assets/js/studio.js"></script>
   <script defer src="assets/js/app.js"></script>
 </body>
 </html>

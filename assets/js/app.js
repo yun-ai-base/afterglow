@@ -2,16 +2,20 @@
   'use strict';
 
   /* ========================================================================
-     余温 Afterglow · 高保真交互原型
-     数据结构与正式方案「DayPage」一致，但这里的前端数据是明文演示数据。
-     加密、配对和设备令牌属于下一阶段的接入工作，本文件不伪装成安全实现。
+     余温 Afterglow · V2
+     - ?demo=1：打开公开演示，使用 data.js 里的明文样例（只读浏览）。
+     - 普通入口：在本机创建 / 解锁真实加密的密文库（vault.js + IndexedDB）。
+       上传工作台（studio.js）把多张照片去 EXIF、缩放，再与文字一起 AES-GCM 加密。
      ======================================================================== */
 
   var DATA = Array.isArray(window.AFTERGLOW_DATA) ? window.AFTERGLOW_DATA : [];
+  var DEMO_MODE = new URLSearchParams(location.search).get('demo') === '1';
   var DAY = 86400000;
-  var TODAY_STR = '2026-12-27';
+  var NOW_DATE = new Date();
+  var TODAY_STR = NOW_DATE.getFullYear() + '-' + pad2(NOW_DATE.getMonth() + 1) + '-' + pad2(NOW_DATE.getDate());
   var TODAY = parseDay(TODAY_STR);
-  var DOMAIN_START = parseDay('2023-01-01');
+  var BASE_DOMAIN_START = parseDay('2023-01-01');
+  var DOMAIN_START = BASE_DOMAIN_START;
   var DOMAIN_END = TODAY;
   var MIN_SPAN = 10 * DAY;
   var MAX_SPAN = 1600 * DAY;
@@ -51,34 +55,59 @@
   function $$(sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); }
   function byId(id) { return document.getElementById(id); }
 
-  /* ---------- 演示数据整理 ---------- */
+  /* ---------- 记忆数据（演示模式或本机密文库） ---------- */
 
-  var memories = DATA.map(function (item) {
-    var ms = parseDay(item.date);
-    return Object.assign({}, item, { ms: ms, weekday: WEEKDAYS[new Date(ms).getUTCDay()] });
-  }).sort(function (a, b) { return a.ms - b.ms; });
-
-  memories.forEach(function (m, i) {
-    m.order = i + 1;
-    m.tilt = TILTS[i % TILTS.length];
-  });
-
+  var memories = [];
   var memoriesById = Object.create(null);
-  memories.forEach(function (m) { memoriesById[m.id] = m; });
-
-  var todayParts = parts(TODAY);
-  var echo = memories.filter(function (m) {
-    var p = parts(m.ms);
-    return p.m === todayParts.m && p.d === todayParts.d && p.y < todayParts.y;
-  }).sort(function (a, b) { return b.ms - a.ms; })[0] || memories[memories.length - 1] || null;
-
+  var echo = null;
   var echoLabel = '';
-  if (echo) {
-    var diffYears = todayParts.y - parts(echo.ms).y;
-    echoLabel = diffYears === 1 ? '去年今日' : diffYears + ' 年前';
+
+  function rebuildMemories(rawList) {
+    memories = (rawList || []).map(function (item) {
+      var ms = parseDay(item.date);
+      var m = Object.assign({}, item, { ms: ms, weekday: WEEKDAYS[new Date(ms).getUTCDay()] });
+      if (!m.palette || !m.palette.length) m.palette = ['#e8ae64', '#7f9e90', '#203a33'];
+      if (!m.tags) m.tags = [];
+      if (!m.notes) m.notes = [];
+      if (!m.body) m.body = [];
+      return m;
+    }).sort(function (a, b) { return a.ms - b.ms; });
+
+    memories.forEach(function (m, i) {
+      m.order = i + 1;
+      m.tilt = TILTS[i % TILTS.length];
+    });
+
+    memoriesById = Object.create(null);
+    memories.forEach(function (m) { memoriesById[m.id] = m; });
+
+    DOMAIN_START = BASE_DOMAIN_START;
+    if (memories.length) {
+      DOMAIN_START = Math.min(DOMAIN_START, memories[0].ms - 180 * DAY);
+    }
+
+    var tparts = parts(TODAY);
+    var onThisDay = memories.filter(function (m) {
+      var p = parts(m.ms);
+      return p.m === tparts.m && p.d === tparts.d && p.y < tparts.y;
+    }).sort(function (a, b) { return b.ms - a.ms; })[0] || null;
+
+    echoLabel = '';
+    if (onThisDay) {
+      echo = onThisDay;
+      var diffYears = tparts.y - parts(echo.ms).y;
+      echoLabel = diffYears === 1 ? '去年今日' : diffYears + ' 年前';
+    } else if (memories.length) {
+      echo = memories[memories.length - 1];
+      echoLabel = '最近收下的一段';
+    } else {
+      echo = null;
+    }
   }
 
-  function thumbOf(m) { return 'assets/img/' + m.image + '-thumb.webp'; }
+  rebuildMemories(DEMO_MODE ? DATA : []);
+
+  function thumbOf(m) { return m.coverThumb || ('assets/img/' + m.image + '-thumb.webp'); }
   function imageOf(m) { return 'assets/img/' + m.image + '.webp'; }
   function secondImageOf(m) { return m.secondImage ? 'assets/img/' + m.secondImage + '.webp' : ''; }
   function dotOf(ms) { var p = parts(ms); return pad2(p.m) + '.' + pad2(p.d); }
@@ -130,7 +159,40 @@
     detailGallery: byId('detailGallery'),
     detailCopy: byId('detailCopy'),
     toast: byId('toast'),
-    dust: byId('dust')
+    dust: byId('dust'),
+    unlockTitle: byId('unlockTitle'),
+    unlockDesc: byId('unlockDesc'),
+    gateStateText: byId('gateStateText'),
+    passLabel: byId('passLabel'),
+    passphraseConfirm: byId('passphraseConfirm'),
+    confirmWrap: byId('confirmWrap'),
+    gateHint: byId('gateHint'),
+    unlockSubmit: byId('unlockSubmit'),
+    unlockSubmitLabel: byId('unlockSubmitLabel'),
+    recoverLink: byId('recoverLink'),
+    prototypeNote: byId('prototypeNote'),
+    viewStudio: byId('viewStudio'),
+    studioBtn: byId('studioBtn'),
+    searchBtn: byId('searchBtn'),
+    searchLayer: byId('searchLayer'),
+    searchClose: byId('searchClose'),
+    searchInput: byId('searchInput'),
+    searchSummary: byId('searchSummary'),
+    searchResults: byId('searchResults'),
+    searchPanel: $('.search-panel'),
+    lightbox: byId('lightbox'),
+    lbClose: byId('lbClose'),
+    lbPrev: byId('lbPrev'),
+    lbNext: byId('lbNext'),
+    lbImage: byId('lbImage'),
+    lbCaption: byId('lbCaption'),
+    lbCounter: byId('lbCounter'),
+    recoveryModal: byId('recoveryModal'),
+    recoveryKeyText: byId('recoveryKeyText'),
+    recoveryCopy: byId('recoveryCopy'),
+    recoveryDownload: byId('recoveryDownload'),
+    recoverySaved: byId('recoverySaved'),
+    recoveryContinue: byId('recoveryContinue')
   };
 
   var navLinks = $$('.nav-link');
@@ -142,6 +204,17 @@
   var state = {
     unlocked: false,
     hydrated: false,
+    mode: DEMO_MODE ? 'demo' : 'vault',
+    vaultKey: null,
+    vaultConfig: null,
+    vaultBusy: false,
+    vaultLoaded: false,
+    gateMode: 'unlock',
+    pendingVault: null,
+    pendingRecoveryKey: null,
+    searchOpen: false,
+    searchReturnFocus: null,
+    studioReturn: '/lens',
     view: 'lens',
     detailId: null,
     detailReturn: 'lens',
@@ -849,11 +922,18 @@
   function parseRoute() {
     var h = location.hash.replace(/^#\/?/, '');
     if (h === 'index') return { name: 'index' };
+    if (h === 'studio') return { name: 'studio' };
     if (h.indexOf('day/') === 0) return { name: 'detail', id: decodeURIComponent(h.slice(4)) };
     return { name: 'lens' };
   }
 
   function navigate(route) {
+    if (state.view === 'studio' && route !== '/studio' && window.AfterglowStudio) {
+      if (window.AfterglowStudio.hasUnsaved()) {
+        if (!window.confirm('工作台里的照片还没有保存，要离开吗？')) return;
+      }
+      window.AfterglowStudio.close();
+    }
     var target = '#' + route;
     if (location.hash === target) applyRoute();
     else location.hash = target;
@@ -873,6 +953,7 @@
     el.viewLens.hidden = true;
     el.viewIndex.hidden = true;
     el.viewDetail.hidden = true;
+    if (el.viewStudio) el.viewStudio.hidden = true;
   }
 
   function setActiveNav(name) {
@@ -921,6 +1002,25 @@
     }
   }
 
+  function showStudioView() {
+    if (DEMO_MODE || !state.vaultKey) {
+      showToast('公开演示是只读的。回到门厅创建自己的密文库后，就可以上传照片。', 3200);
+      try { history.replaceState(null, '', '#/lens'); } catch (err) {}
+      showLensView();
+      return;
+    }
+    stopCameraAnimation();
+    hideViews();
+    el.viewStudio.hidden = false;
+    state.view = 'studio';
+    state.detailId = null;
+    el.body.setAttribute('data-view', 'studio');
+    setActiveNav('');
+    document.title = '工作台 · 余温 Afterglow';
+    scrollToTop();
+    if (window.AfterglowStudio) window.AfterglowStudio.open();
+  }
+
   function showDetailView(m) {
     stopCameraAnimation();
     hideViews();
@@ -955,6 +1055,8 @@
       showDetailView(m);
     } else if (route.name === 'index') {
       showIndexView();
+    } else if (route.name === 'studio') {
+      showStudioView();
     } else {
       showLensView();
     }
@@ -987,7 +1089,68 @@
 
   /* ---------- 单日显影 ---------- */
 
+  function updateGalleryArrows(root) {
+    if (!root) return;
+    var wraps = root.querySelectorAll('.gf-wrap');
+    for (var i = 0; i < wraps.length; i++) {
+      var wrap = wraps[i];
+      var track = wrap.querySelector('.gf-track');
+      var prev = wrap.querySelector('.gf-prev');
+      var next = wrap.querySelector('.gf-next');
+      if (!track) continue;
+      if (prev) prev.disabled = track.scrollLeft <= 2;
+      if (next) next.disabled = track.scrollLeft + track.clientWidth >= track.scrollWidth - 2;
+    }
+  }
+
+  function populateDetailV2(m) {
+    var p = parts(m.ms);
+    var prev = memories[m.order - 2] || null;
+    var next = memories[m.order] || null;
+    var photos = m.photos || [];
+    var count = photos.length;
+    el.viewDetail.style.setProperty('--tint', (m.palette && m.palette[0]) || '#e8ae64');
+    el.detailGallery.classList.add('has-gallery');
+    el.detailGallery.classList.add('no-second');
+    var info = window.AfterglowGallery.layoutName(m.layout, count);
+    var gallery = '<div class="gallery-meta"><span><b>' + pad2(count) + '</b> 张照片</span><span>' + esc(info.name) + ' · ' + esc(info.en) + '</span></div>';
+    gallery += window.AfterglowGallery.render(m, { preview: false });
+    el.detailGallery.innerHTML = gallery;
+    window.requestAnimationFrame(function () { updateGalleryArrows(el.detailGallery); });
+
+    var backLabel = state.detailReturn === 'index' ? '回到年表' : '回到时间镜头';
+    var copy = '';
+    copy += '<button class="detail-back" type="button" data-action="detail-back"><span aria-hidden="true">←</span>' + backLabel + '</button>';
+    copy += '<div class="eyebrow detail-eyebrow"><span class="eyebrow-line"></span><span>MEMORY ' + pad2(m.order) + ' / ' + pad2(memories.length) + '</span><span class="detail-chapter">' + esc(m.chapter || '日常 · 某一页') + '</span></div>';
+    copy += '<div class="date-lockup"><span class="date-day">' + pad2(p.d) + '</span><span class="date-rest"><span class="date-month">' + MONTHS_EN[p.m - 1] + ' <b>/</b> ' + p.y + '</span><span class="date-week">' + esc(m.weekday) + '</span></span></div>';
+    copy += '<h1 class="detail-title">' + esc(m.title) + '</h1>';
+    if (m.lede) copy += '<p class="detail-lede">' + esc(m.lede) + '</p>';
+    if (m.body && m.body.length) copy += '<div class="detail-prose">' + m.body.map(function (par) { return '<p>' + esc(par) + '</p>'; }).join('') + '</div>';
+    if (m.quote) copy += '<blockquote class="detail-quote">“' + esc(m.quote) + '”</blockquote>';
+    if (m.notes && m.notes.length) {
+      copy += '<section class="detail-notes" aria-label="那天的小事"><header class="notes-head"><span class="notes-title">那天的小事</span><span class="notes-en">LITTLE THINGS FROM THAT DAY</span></header><ol class="notes-list">';
+      copy += m.notes.map(function (n) { return '<li><time class="note-time">' + esc(n.time || '·') + '</time><span class="note-text">' + esc(n.text) + '</span></li>'; }).join('');
+      copy += '</ol></section>';
+    }
+    copy += '<div class="detail-foot">';
+    if (m.tags && m.tags.length) copy += '<div class="detail-tags">' + m.tags.map(function (t) { return '<span class="detail-tag"># ' + esc(t) + '</span>'; }).join('') + '</div>';
+    if (m.palette && m.palette.length) copy += '<div class="detail-palette" aria-label="那天的颜色"><span class="palette-label">那天的颜色</span>' + m.palette.map(function (c) { return '<span class="swatch" style="--c:' + c + '"></span>'; }).join('') + '</div>';
+    copy += '</div>';
+    copy += '<div class="v2-detail-actions"><span class="v2-owned-chip"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="10" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>本机密文库 · 由你收下</span><button class="v2-delete-btn" type="button" data-action="delete-memory">删除这一天</button></div>';
+    copy += '<nav class="detail-nav" aria-label="相邻记忆">';
+    copy += '<button class="detail-neighbor prev" type="button" data-neighbor="' + (prev ? prev.id : '') + '"' + (prev ? '' : ' disabled') + '><span>← 上一段</span><strong>' + (prev ? esc(prev.title) : '已经是起点') + '</strong></button>';
+    copy += '<button class="detail-neighbor next" type="button" data-neighbor="' + (next ? next.id : '') + '"' + (next ? '' : ' disabled') + '><span>下一段 →</span><strong>' + (next ? esc(next.title) : '最近的记忆') + '</strong></button>';
+    copy += '</nav>';
+    copy += '<p class="detail-endnote">AFTERGLOW · PRIVATE TIME ARCHIVE</p>';
+    el.detailCopy.innerHTML = copy;
+  }
+
   function populateDetail(m) {
+    if (m.photos && m.photos.length && window.AfterglowGallery) {
+      populateDetailV2(m);
+      return;
+    }
+    el.detailGallery.classList.remove('has-gallery');
     var p = parts(m.ms);
     var prev = memories[m.order - 2] || null;
     var next = memories[m.order] || null;
@@ -1034,6 +1197,10 @@
 
   function renderIndex() {
     el.indexCount.textContent = String(memories.length);
+    if (!memories.length) {
+      el.indexList.innerHTML = '<div class="index-empty"><div class="index-empty-mark" aria-hidden="true"><span></span></div><h3>年表还在等第一张照片。</h3><p>去工作台收下多张照片、写几句话，它们会按日期出现在这里，也会出现在时间光轨上。</p><button class="index-empty-cta" type="button" data-action="open-studio">打开多图工作台 <span aria-hidden="true">→</span></button></div>';
+      return;
+    }
     var groups = [];
     var current = null;
     for (var i = memories.length - 1; i >= 0; i--) {
@@ -1075,6 +1242,8 @@
       el.mobileEchoBtn.hidden = true;
       return;
     }
+    el.echoTicket.hidden = false;
+    el.mobileEchoBtn.hidden = false;
     el.echoTicket.innerHTML = '<span class="echo-thumb"><img src="' + thumbOf(echo) + '" alt="" width="760" height="570" decoding="async"></span>' +
       '<span class="echo-copy"><span class="echo-kicker">今日回声<i></i>' + dotSlash(echo.ms) + '</span><span class="echo-title">' + esc(echo.title) + '</span><span class="echo-sub">' + echoLabel + ' · 点开这段记忆</span></span>' +
       '<span class="echo-arrow" aria-hidden="true">↗</span>';
@@ -1089,83 +1258,709 @@
   }
 
   function hydratePrivateUI() {
-    if (state.hydrated) return;
     state.hydrated = true;
+    el.lensDots.innerHTML = '';
+    for (var key in dotButtons) delete dotButtons[key];
     createDots();
     renderIndex();
     renderEchoUI();
     window.setTimeout(preloadThumbs, 100);
+    requestLensRender();
   }
 
-  /* ---------- 门厅：解锁与锁定 ---------- */
+  /* ---------- 门厅：真实的本地密文库 ---------- */
 
-  function unlockApp(options) {
-    options = options || {};
-    if (state.unlocked) return;
-    state.unlocked = true;
-    try { sessionStorage.setItem('afterglow-unlocked', '1'); } catch (err) {}
-    el.body.classList.remove('is-locked');
-    el.app.inert = false;
-    el.app.removeAttribute('inert');
-    el.app.setAttribute('aria-hidden', 'false');
-    if (options.immediate) {
-      el.gate.hidden = true;
-      el.gate.classList.remove('is-leaving');
-    } else {
-      el.gate.classList.add('is-leaving');
-      window.setTimeout(function () { if (state.unlocked) el.gate.hidden = true; }, 760);
-    }
-    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
-    applyRoute();
-    if (!options.quiet) showToast(options.toast || '已在本机解锁 · 演示模式', 2200);
+  function gateIdleLabel() {
+    if (state.gateMode === 'setup') return '创建并进入我的时光';
+    if (state.gateMode === 'recover') return '用恢复密钥解锁';
+    if (state.gateMode === 'reset') return '保存新口令并进入';
+    return '用主口令解锁';
   }
 
-  function lockApp() {
-    if (!state.unlocked) return;
-    state.unlocked = false;
-    stopCameraAnimation();
-    try { sessionStorage.removeItem('afterglow-unlocked'); } catch (err) {}
-    el.gate.hidden = false;
-    el.gate.classList.remove('is-leaving');
-    el.app.inert = true;
-    el.app.setAttribute('inert', '');
-    el.app.setAttribute('aria-hidden', 'true');
-    el.body.classList.add('is-locked');
+  function setGateMode(mode) {
+    state.gateMode = mode;
+    var setup = mode === 'setup';
+    var recover = mode === 'recover';
+    var reset = mode === 'reset';
+    var newPass = setup || reset;
+    el.gate.dataset.mode = mode;
+    el.unlockTitle.textContent = setup ? '创建你的密文库' : recover ? '用恢复密钥回来' : reset ? '设一句新的主口令' : '回到你的时间';
+    el.unlockDesc.textContent = setup
+      ? '先设一句主口令。它会在这台设备上派生出密钥，把之后的照片与文字加密收好。'
+      : recover ? '输入创建密文库时保存的 20 位恢复密钥。'
+      : reset ? '恢复密钥已经把密文库解开。现在给未来的自己设一句新的主口令。'
+      : '输入主口令。解锁与解密都只在这台设备上发生。';
+    el.gateStateText.textContent = setup ? '还没有密文库' : recover ? '恢复入口' : reset ? '恢复成功' : '门已上锁';
+    el.passLabel.textContent = setup ? '设置主口令' : recover ? '恢复密钥' : reset ? '新主口令' : '主口令';
     el.passphrase.value = '';
-    el.passphrase.type = 'password';
+    el.passphrase.type = recover ? 'text' : 'password';
+    el.passphrase.placeholder = recover ? 'XXXX-XXXX-XXXX-XXXX-XXXX' : newPass ? '至少 8 个字符，建议写成一句话' : '写下只有你知道的那句话';
+    el.passphrase.setAttribute('autocomplete', newPass ? 'new-password' : 'current-password');
+    el.passToggle.hidden = recover;
     el.passToggle.textContent = '显示';
     el.passToggle.setAttribute('aria-label', '显示主口令');
+    el.passphraseConfirm.value = '';
+    el.passphraseConfirm.type = 'password';
+    el.confirmWrap.hidden = !newPass;
+    el.gateHint.hidden = !newPass;
+    el.gateHint.textContent = setup ? '至少 8 个字符。忘记后只能用恢复密钥找回。' : reset ? '新的主口令至少 8 个字符，保存后旧的恢复密钥仍然有效。' : '';
+    el.recoverLink.hidden = newPass;
+    el.recoverLink.textContent = recover ? '← 改用主口令' : '忘记主口令？用恢复密钥 →';
+    el.recoverLink.disabled = false;
+    el.demoEnter.hidden = reset;
+    el.demoEnter.disabled = false;
+    el.demoEnter.innerHTML = '先看公开演示 <span>→</span>';
+    el.unlockSubmit.disabled = false;
+    el.passphrase.disabled = false;
+    el.passphraseConfirm.disabled = false;
+    el.unlockSubmitLabel.textContent = gateIdleLabel();
     el.gateError.textContent = '';
-    window.setTimeout(function () { try { el.passphrase.focus({ preventScroll: true }); } catch (err) {} }, 60);
+    state.vaultBusy = false;
+  }
+
+  function setGateBusy(busy, text) {
+    state.vaultBusy = busy;
+    el.unlockSubmit.disabled = busy;
+    el.passphrase.disabled = busy;
+    el.passphraseConfirm.disabled = busy;
+    el.recoverLink.disabled = busy;
+    el.demoEnter.disabled = busy;
+    el.unlockSubmitLabel.textContent = busy ? (text || '正在处理…') : gateIdleLabel();
   }
 
   function clearGateError() {
     if (el.gateError.textContent) el.gateError.textContent = '';
   }
 
-  el.unlockForm.addEventListener('submit', function (e) {
-    e.preventDefault();
-    var value = el.passphrase.value.trim();
-    if (!value) {
-      el.gateError.textContent = '先写下主口令，才能回到你的时间。';
-      el.passphrase.focus();
+  function gateFail(message, focusEl) {
+    el.gateError.textContent = message;
+    if (focusEl) { try { focusEl.focus(); } catch (err) {} }
+  }
+
+  function updateModeChrome() {
+    var chip = document.querySelector('.device-chip');
+    if (chip) {
+      var label = chip.querySelector('span');
+      if (label) label.textContent = DEMO_MODE ? '公开演示' : '本机已解锁';
+      chip.setAttribute('title', DEMO_MODE ? '公开演示 · 样例内容不写入密文库' : '本机密文库已解锁 · 页面关闭后自动上锁');
+    }
+    if (DEMO_MODE) {
+      el.lockBtn.setAttribute('aria-label', '退出公开演示');
+      el.lockBtn.setAttribute('title', '退出公开演示');
+    } else {
+      el.lockBtn.setAttribute('aria-label', '锁定密文库');
+      el.lockBtn.setAttribute('title', '锁定密文库');
+    }
+  }
+
+  function revealAppNow(options) {
+    options = options || {};
+    if (state.unlocked) return;
+    state.unlocked = true;
+    el.body.classList.remove('is-locked');
+    el.app.inert = false;
+    el.app.removeAttribute('inert');
+    el.app.setAttribute('aria-hidden', 'false');
+    if (options.immediate) {
+      el.gate.hidden = true;
+      el.gate.inert = true;
+      el.gate.classList.remove('is-leaving');
+    } else {
+      el.gate.classList.add('is-leaving');
+      el.gate.inert = true;
+      window.setTimeout(function () { if (state.unlocked) { el.gate.hidden = true; } }, 760);
+    }
+    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+    updateModeChrome();
+    applyRoute();
+    if (!options.quiet) showToast(options.toast || '已在本机解锁', 2200);
+  }
+
+  async function initVaultGate() {
+    if (!window.AfterglowVault || !window.AfterglowVault.available()) {
+      setGateMode('setup');
+      gateFail('这台浏览器暂时不能使用本机加密（需要 Web Crypto 与 IndexedDB）。请换用较新的 Chrome / Edge / Safari。');
+      el.unlockSubmit.disabled = true;
       return;
     }
-    clearGateError();
-    unlockApp({ quiet: false, toast: '已在本机解锁 · 演示模式' });
-  });
+    try {
+      state.vaultConfig = await AfterglowVault.getConfig();
+    } catch (err) {
+      setGateMode('setup');
+      gateFail('没能读取本机密文库：' + (err && err.message ? err.message : '未知错误'));
+      el.unlockSubmit.disabled = true;
+      return;
+    }
+    setGateMode(state.vaultConfig ? 'unlock' : 'setup');
+  }
 
-  el.passphrase.addEventListener('input', clearGateError);
-  el.passToggle.addEventListener('click', function () {
+  async function finishVaultUnlock(key, config, options) {
+    options = options || {};
+    state.vaultKey = key;
+    state.vaultConfig = config;
+    try {
+      await loadVaultData(true);
+    } catch (err) {
+      state.vaultKey = null;
+      setGateBusy(false);
+      gateFail('密文库已解开，但读取内容时出了问题：' + (err && err.message ? err.message : '未知错误'), el.passphrase);
+      if (state.vaultConfig) setGateMode('unlock');
+      return;
+    }
+    setGateBusy(false);
+    el.passphrase.value = '';
+    el.passphraseConfirm.value = '';
+    revealAppNow({ quiet: !!options.quiet, toast: options.toast });
+    if (options.created) {
+      state.detailReturn = 'lens';
+      state.studioReturn = '/lens';
+      navigate('/studio');
+    }
+  }
+
+  function showRecoveryModal(keyText) {
+    el.recoveryKeyText.textContent = keyText;
+    el.recoverySaved.checked = false;
+    el.recoveryContinue.disabled = true;
+    el.recoveryCopy.textContent = '复制恢复密钥';
+    el.recoveryModal.hidden = false;
+    el.gate.inert = true;
+    window.setTimeout(function () { try { el.recoveryCopy.focus(); } catch (err) {} }, 70);
+  }
+
+  function hideRecoveryModal() {
+    el.recoveryModal.hidden = true;
+    if (!el.gate.hidden) el.gate.inert = false;
+  }
+
+  async function handleGateSubmit(e) {
+    e.preventDefault();
+    if (state.vaultBusy) return;
+    clearGateError();
+    var mode = state.gateMode;
+    var pass = el.passphrase.value;
+    if (mode === 'setup' || mode === 'reset') {
+      if (pass.trim().length < 8) {
+        gateFail('主口令至少要有 8 个字符。', el.passphrase);
+        return;
+      }
+      if (pass !== el.passphraseConfirm.value) {
+        gateFail('两次写下的主口令不一样。', el.passphraseConfirm);
+        return;
+      }
+      if (mode === 'setup') {
+        setGateBusy(true, '正在生成你的密文库…');
+        try {
+          var created = await AfterglowVault.createVault(pass, { persist: false });
+          state.pendingVault = created;
+          setGateBusy(false);
+          showRecoveryModal(created.recoveryKey);
+        } catch (err) {
+          setGateBusy(false);
+          gateFail('没能创建密文库：' + (err && err.message ? err.message : '未知错误'));
+        }
+        return;
+      }
+      if (!state.pendingRecoveryKey) {
+        setGateMode('unlock');
+        gateFail('先用恢复密钥验证一次，再设新的主口令。', el.passphrase);
+        return;
+      }
+      setGateBusy(true, '正在保存新的主口令…');
+      try {
+        var newKey = state.pendingRecoveryKey;
+        var changedConfig = await AfterglowVault.changePassphrase(newKey, pass);
+        state.pendingRecoveryKey = null;
+        await finishVaultUnlock(newKey, changedConfig, { quiet: false, toast: '主口令已更新 · 欢迎回来' });
+      } catch (err) {
+        setGateBusy(false);
+        gateFail('没能保存新主口令：' + (err && err.message ? err.message : '未知错误'));
+      }
+      return;
+    }
+    if (!pass) {
+      gateFail(mode === 'recover' ? '先把恢复密钥写进来。' : '先写下主口令，才能回到你的时间。', el.passphrase);
+      return;
+    }
+    if (mode === 'unlock') {
+      setGateBusy(true, '正在解开密文库…');
+      try {
+        var unlocked = await AfterglowVault.unlockVault(pass);
+        await finishVaultUnlock(unlocked.key, unlocked.config, { quiet: false, toast: '密文库已在本机解锁' });
+      } catch (err) {
+        setGateBusy(false);
+        if (err && (err.code === 'INVALID_PASSPHRASE' || err.message === 'INVALID_PASSPHRASE')) gateFail('主口令不对，再试一次。', el.passphrase);
+        else gateFail('没能解锁：' + (err && err.message ? err.message : '未知错误'), el.passphrase);
+      }
+    } else if (mode === 'recover') {
+      setGateBusy(true, '正在用恢复密钥解封…');
+      try {
+        var recovered = await AfterglowVault.unlockWithRecovery(pass);
+        state.pendingRecoveryKey = recovered.key;
+        setGateMode('reset');
+        try { el.passphrase.focus(); } catch (err) {}
+      } catch (err) {
+        setGateBusy(false);
+        gateFail('恢复密钥不对。请检查每一组字母与数字。', el.passphrase);
+      }
+    }
+  }
+
+  function lockApp() {
+    if (DEMO_MODE) {
+      location.href = location.pathname + '?theme=' + state.theme + '#/lens';
+      return;
+    }
+    if (!state.unlocked) return;
+    if (state.view === 'studio' && window.AfterglowStudio && window.AfterglowStudio.hasUnsaved()) {
+      if (!window.confirm('工作台里的照片还没有保存，锁定后它们会被丢弃。确定要锁定吗？')) return;
+    }
+    state.unlocked = false;
+    state.vaultKey = null;
+    stopCameraAnimation();
+    if (window.AfterglowStudio) window.AfterglowStudio.close();
+    closeSearch();
+    closeLightbox();
+    revokeMemoryPhotoUrls(memories);
+    rebuildMemories([]);
+    hydratePrivateUI();
+    el.detailGallery.innerHTML = '';
+    el.detailCopy.innerHTML = '';
+    state.detailId = null;
+    el.gate.hidden = false;
+    el.gate.inert = false;
+    el.gate.classList.remove('is-leaving');
+    el.app.inert = true;
+    el.app.setAttribute('inert', '');
+    el.app.setAttribute('aria-hidden', 'true');
+    el.body.classList.add('is-locked');
+    setGateMode('unlock');
+    window.setTimeout(function () { try { el.passphrase.focus({ preventScroll: true }); } catch (err) {} }, 70);
+  }
+
+  function toggleGatePassword() {
     var isText = el.passphrase.type === 'text';
     el.passphrase.type = isText ? 'password' : 'text';
+    el.passphraseConfirm.type = isText ? 'password' : 'text';
     el.passToggle.textContent = isText ? '显示' : '隐藏';
     el.passToggle.setAttribute('aria-label', isText ? '显示主口令' : '隐藏主口令');
     try { el.passphrase.focus({ preventScroll: true }); } catch (err) {}
+  }
+
+  el.unlockForm.addEventListener('submit', handleGateSubmit);
+  el.passphrase.addEventListener('input', clearGateError);
+  el.passphraseConfirm.addEventListener('input', clearGateError);
+  el.passToggle.addEventListener('click', toggleGatePassword);
+  el.recoverLink.addEventListener('click', function () {
+    if (state.vaultBusy) return;
+    setGateMode(state.gateMode === 'recover' ? 'unlock' : 'recover');
+    try { el.passphrase.focus(); } catch (err) {}
   });
   el.demoEnter.addEventListener('click', function () {
     clearGateError();
-    unlockApp({ quiet: false, toast: '已用演示密钥解锁 · 开始漫游' });
+    location.href = location.pathname + '?demo=1&theme=' + state.theme + '#/lens';
+  });
+  el.recoverySaved.addEventListener('change', function () {
+    el.recoveryContinue.disabled = !el.recoverySaved.checked;
+  });
+  el.recoveryCopy.addEventListener('click', async function () {
+    var text = el.recoveryKeyText.textContent;
+    try {
+      await navigator.clipboard.writeText(text);
+      el.recoveryCopy.textContent = '已复制 ✓';
+      showToast('恢复密钥已复制到剪贴板，请放进安全的地方。', 2100);
+    } catch (err) {
+      showToast('浏览器没有允许剪贴板，请手动抄下来。', 2500);
+    }
+  });
+  el.recoveryDownload.addEventListener('click', function () {
+    var text = el.recoveryKeyText.textContent;
+    var content = '余温 Afterglow · 恢复密钥\n\n' + text + '\n\n这串密钥只用于在忘记主口令时解封你的本机密文库。\n请离线保存，不要发给任何人。\n生成时间：' + new Date().toLocaleString() + '\n';
+    var blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'afterglow-recovery-key.txt';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.setTimeout(function () { URL.revokeObjectURL(a.href); }, 1500);
+    showToast('恢复密钥已保存为文本文件。', 1900);
+  });
+  el.recoveryContinue.addEventListener('click', async function () {
+    if (!state.pendingVault || !el.recoverySaved.checked) return;
+    el.recoveryContinue.disabled = true;
+    var pending = state.pendingVault;
+    try {
+      await AfterglowVault.saveConfig(pending.config);
+      state.vaultConfig = pending.config;
+      state.pendingVault = null;
+      hideRecoveryModal();
+      await finishVaultUnlock(pending.key, pending.config, { quiet: false, toast: '密文库建好了 · 从第一组照片开始', created: true });
+    } catch (err) {
+      el.recoveryContinue.disabled = false;
+      showToast('没能保存密文库：' + (err && err.message ? err.message : '未知错误'), 3000);
+    }
+  });
+
+  /* ---------- V2 密文库数据、工作台与搜索/灯箱 ---------- */
+
+  function revokeMemoryPhotoUrls(list) {
+    (list || []).forEach(function (m) {
+      if (!m.photos) return;
+      m.photos.forEach(function (p) {
+        ['src', 'thumb'].forEach(function (k) {
+          if (p[k] && p[k].indexOf('blob:') === 0) {
+            try { URL.revokeObjectURL(p[k]); } catch (err) {}
+          }
+        });
+      });
+    });
+  }
+
+  var vaultLoadSeq = 0;
+
+  async function hydrateVaultEntries(entries) {
+    var key = state.vaultKey;
+    for (var i = 0; i < entries.length; i++) {
+      var m = entries[i];
+      if (!m.photos) m.photos = [];
+      for (var j = 0; j < m.photos.length; j++) {
+        var p = m.photos[j];
+        if (!p.displayId || !p.thumbId) continue;
+        try {
+          var db = await AfterglowVault.readBlob(key, p.displayId);
+          var tb = await AfterglowVault.readBlob(key, p.thumbId);
+          var mime = p.mime || 'image/webp';
+          p.src = URL.createObjectURL(new Blob([db], { type: mime }));
+          p.thumb = URL.createObjectURL(new Blob([tb], { type: mime }));
+          p.previewSrc = p.thumb;
+        } catch (err) { /* 缺失的密文块不阻塞其他照片 */ }
+      }
+      if (m.photos.length) m.coverThumb = m.photos[0].thumb;
+      m.kind = 'vault';
+      m.owned = true;
+    }
+    return entries;
+  }
+
+  async function loadVaultData(initial) {
+    if (!state.vaultKey) return false;
+    var seq = ++vaultLoadSeq;
+    var entries = await AfterglowVault.loadEntries(state.vaultKey);
+    entries = await hydrateVaultEntries(entries);
+    if (seq !== vaultLoadSeq) {
+      revokeMemoryPhotoUrls(entries);
+      return false;
+    }
+    revokeMemoryPhotoUrls(memories);
+    rebuildMemories(entries);
+    state.lastCardId = null;
+    state.hoverId = null;
+    state.featuredId = null;
+    state.lastLiveText = '';
+    state.vaultLoaded = true;
+    if (initial) {
+      if (memories.length) {
+        state.lens.span = INITIAL_SPAN;
+        state.lens.center = clampCenter(memories[memories.length - 1].ms, state.lens.span);
+      } else {
+        state.lens.span = INITIAL_SPAN;
+        state.lens.center = clampCenter(TODAY, state.lens.span);
+      }
+    }
+    hydratePrivateUI();
+    return true;
+  }
+
+  async function saveStudioDraft(draft) {
+    if (!state.vaultKey) throw new Error('密文库未解锁');
+    var id = AfterglowVault.randomId('m_');
+    var photos = [];
+    for (var i = 0; i < draft.photos.length; i++) {
+      var p = draft.photos[i];
+      var displayBytes = await p.displayBlob.arrayBuffer();
+      var thumbBytes = await p.thumbBlob.arrayBuffer();
+      var displayId = await AfterglowVault.putBlob(state.vaultKey, displayBytes);
+      var thumbId = await AfterglowVault.putBlob(state.vaultKey, thumbBytes);
+      photos.push({
+        id: AfterglowVault.randomId('p_'),
+        displayId: displayId, thumbId: thumbId,
+        width: p.width, height: p.height, mime: p.displayBlob.type || 'image/webp',
+        caption: p.caption || '', alt: p.caption || draft.title,
+        palette: p.palette || draft.palette
+      });
+    }
+    var memory = {
+      id: id, kind: 'vault', createdAt: Date.now(), updatedAt: Date.now(),
+      date: draft.date, title: draft.title, chapter: draft.chapter,
+      lede: draft.lede, body: draft.body, notes: draft.notes,
+      quote: draft.quote || '', tags: draft.tags, layout: draft.layout,
+      palette: draft.palette, photos: photos
+    };
+    await AfterglowVault.saveEntry(state.vaultKey, memory);
+    await loadVaultData(false);
+    return id;
+  }
+
+  function handleStudioSaved(id) {
+    var m = memoriesById[id];
+    state.detailReturn = 'lens';
+    if (m) {
+      stopCameraAnimation();
+      state.lens.center = clampCenter(m.ms, state.lens.span);
+    }
+    navigate('/day/' + encodeURIComponent(id));
+    showToast('这一天已在本机加密收好', 2200);
+  }
+
+  function openStudio() {
+    if (DEMO_MODE) {
+      showToast('公开演示是只读的。回到门厅创建自己的密文库后，就可以上传照片。', 3200);
+      return;
+    }
+    if (!state.unlocked || !state.vaultKey) return;
+    if (state.view === 'studio') return;
+    state.studioReturn = state.view === 'index' ? '/index' : '/lens';
+    navigate('/studio');
+  }
+
+  function cancelStudio() {
+    if (window.AfterglowStudio && window.AfterglowStudio.hasUnsaved()) {
+      if (!window.confirm('工作台里的照片还没有保存，要离开吗？')) return;
+    }
+    if (window.AfterglowStudio) window.AfterglowStudio.close();
+    var back = state.studioReturn === '/index' ? '/index' : '/lens';
+    navigate(back);
+  }
+
+  async function deleteCurrentMemory(id) {
+    if (!state.vaultKey) return;
+    var m = memoriesById[id];
+    if (!m || m.kind !== 'vault') return;
+    if (!window.confirm('删除《' + m.title + '》？\n照片与文字会从这台设备的密文库中移除，不能恢复。')) return;
+    try {
+      for (var i = 0; i < (m.photos || []).length; i++) {
+        var p = m.photos[i];
+        if (p.displayId) await AfterglowVault.deleteBlob(p.displayId);
+        if (p.thumbId) await AfterglowVault.deleteBlob(p.thumbId);
+      }
+      await AfterglowVault.deleteEntry(id);
+      state.detailReturn = 'lens';
+      await loadVaultData(false);
+      if (state.detailId === id) navigate('/lens');
+      showToast('已从本机密文库移除这一段记忆', 2200);
+    } catch (err) {
+      showToast('没能删除：' + (err && err.message ? err.message : '请稍后再试'), 2800);
+    }
+  }
+
+  /* ---------- V2 全文搜索 ---------- */
+
+  function searchTokens(query) {
+    return String(query || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
+  }
+
+  function highlightText(text, tokens) {
+    text = String(text || '');
+    if (!tokens || !tokens.length) return esc(text);
+    var lower = text.toLowerCase();
+    var ranges = [];
+    tokens.forEach(function (t) {
+      if (!t) return;
+      var from = 0, at;
+      while ((at = lower.indexOf(t, from)) >= 0 && ranges.length < 24) {
+        ranges.push([at, at + t.length]);
+        from = at + t.length;
+      }
+    });
+    if (!ranges.length) return esc(text);
+    ranges.sort(function (a, b) { return a[0] - b[0]; });
+    var merged = [];
+    ranges.forEach(function (r) {
+      if (merged.length && r[0] <= merged[merged.length - 1][1]) merged[merged.length - 1][1] = Math.max(merged[merged.length - 1][1], r[1]);
+      else merged.push([r[0], r[1]]);
+    });
+    var out = '', pos = 0;
+    merged.forEach(function (r) {
+      out += esc(text.slice(pos, r[0])) + '<mark>' + esc(text.slice(r[0], r[1])) + '</mark>';
+      pos = r[1];
+    });
+    out += esc(text.slice(pos));
+    return out;
+  }
+
+  function searchSnippet(m, tokens) {
+    var parts = [];
+    if (m.lede) parts.push(m.lede);
+    (m.body || []).forEach(function (p) { parts.push(p); });
+    if (m.quote) parts.push(m.quote);
+    (m.notes || []).forEach(function (n) { parts.push(n.text); });
+    if (m.tags && m.tags.length) parts.push(m.tags.map(function (t) { return '# ' + t; }).join(' '));
+    var hit = parts.filter(function (p) { var low = String(p).toLowerCase(); return tokens.some(function (t) { return low.indexOf(t) >= 0; }); })[0] || parts[0] || m.title || '';
+    hit = String(hit);
+    if (hit.length > 120) {
+      var idx = 0;
+      for (var i = 0; i < tokens.length; i++) { var at = hit.toLowerCase().indexOf(tokens[i]); if (at >= 0) { idx = at; break; } }
+      var start = Math.max(0, idx - 36);
+      hit = (start > 0 ? '…' : '') + hit.slice(start, start + 116) + (start + 116 < hit.length ? '…' : '');
+    }
+    return hit;
+  }
+
+  function searchMemories(tokens, query) {
+    var out = [];
+    memories.forEach(function (m) {
+      var hay = [m.title || '', m.lede || '', (m.body || []).join(' '), m.quote || '', (m.notes || []).map(function (n) { return n.text; }).join(' '), (m.tags || []).join(' '), m.chapter || '', m.date.replace(/-/g, '.'), m.date].join('\n').toLowerCase();
+      if (!tokens.every(function (t) { return hay.indexOf(t) >= 0; })) return;
+      var score = 0;
+      tokens.forEach(function (t) {
+        if ((m.title || '').toLowerCase().indexOf(t) >= 0) score += 50;
+        if ((m.tags || []).join(' ').toLowerCase().indexOf(t) >= 0) score += 20;
+        if ((m.lede || '').toLowerCase().indexOf(t) >= 0) score += 10;
+        if ((m.body || []).join(' ').toLowerCase().indexOf(t) >= 0) score += 5;
+      });
+      out.push({ m: m, score: score });
+    });
+    out.sort(function (a, b) { return (b.score - a.score) || (b.m.ms - a.m.ms); });
+    return out.slice(0, 30).map(function (r) { return r.m; });
+  }
+
+  function renderSearch(query) {
+    var q = String(query || '').trim();
+    var tokens = searchTokens(q);
+    if (!tokens.length) {
+      el.searchSummary.textContent = '在标题、正文、小记事与标签里寻找。';
+      var tagCount = Object.create(null);
+      memories.forEach(function (m) { (m.tags || []).forEach(function (t) { tagCount[t] = (tagCount[t] || 0) + 1; }); });
+      var hints = Object.keys(tagCount).sort(function (a, b) { return tagCount[b] - tagCount[a]; }).slice(0, 6);
+      var empty = '<div class="search-empty"><span class="se-mark" aria-hidden="true">✦</span><p>' + (memories.length ? '想找哪一天？写一个词，或从这些标签开始。' : '密文库还是空的，搜索会在你上传第一组照片之后醒来。') + '</p>';
+      if (hints.length) empty += '<div class="search-hints">' + hints.map(function (t) { return '<button type="button" data-search-hint="' + esc(t) + '">' + esc(t) + '</button>'; }).join('') + '</div>';
+      empty += '</div>';
+      el.searchResults.innerHTML = empty;
+      return;
+    }
+    var matches = searchMemories(tokens, q);
+    if (!matches.length) {
+      el.searchSummary.textContent = '没有找到包含这些词的日子。';
+      el.searchResults.innerHTML = '<div class="search-empty"><span class="se-mark" aria-hidden="true">∅</span><p>试试更短一点的词，或者少一个条件。</p></div>';
+      return;
+    }
+    el.searchSummary.textContent = '找到 ' + matches.length + ' 段与「' + q + '」有关的记忆';
+    var html = '';
+    matches.forEach(function (m) {
+      html += '<button class="search-result" type="button" data-search-id="' + m.id + '">' +
+        '<span class="search-thumb"><img src="' + thumbOf(m) + '" alt="" loading="lazy"></span>' +
+        '<span class="search-result-copy"><span class="search-result-date">' + m.date.replace(/-/g, '.') + ' · ' + esc(m.weekday) + '</span><span class="search-result-title">' + highlightText(m.title, tokens) + '</span><span class="search-result-snippet">' + highlightText(searchSnippet(m, tokens), tokens) + '</span></span>' +
+        '<span class="search-result-arrow" aria-hidden="true">↗</span>' +
+      '</button>';
+    });
+    el.searchResults.innerHTML = html;
+  }
+
+  function openSearch() {
+    if (!state.unlocked) return;
+    if (state.view === 'studio') { showToast('先保存或取消这一天的编辑，再开始搜索。', 2400); return; }
+    state.searchReturnFocus = document.activeElement;
+    state.searchOpen = true;
+    el.searchLayer.hidden = false;
+    el.body.classList.add('is-search-open');
+    el.searchInput.value = '';
+    renderSearch('');
+    window.setTimeout(function () { try { el.searchInput.focus(); } catch (err) {} }, 40);
+  }
+
+  function closeSearch() {
+    if (state.searchOpen) {
+      state.searchOpen = false;
+      el.searchLayer.hidden = true;
+      el.body.classList.remove('is-search-open');
+      var back = state.searchReturnFocus;
+      state.searchReturnFocus = null;
+      if (back && back.focus) { try { back.focus({ preventScroll: true }); } catch (err) {} }
+    } else {
+      el.searchLayer.hidden = true;
+      el.body.classList.remove('is-search-open');
+    }
+  }
+
+  function chooseSearchResult(id) {
+    var m = memoriesById[id];
+    if (!m) return;
+    state.detailReturn = state.view === 'index' ? 'index' : 'lens';
+    if (state.view === 'index') state.indexScroll = window.scrollY;
+    closeSearch();
+    navigate('/day/' + encodeURIComponent(id));
+  }
+
+  el.searchBtn.addEventListener('click', openSearch);
+  el.searchClose.addEventListener('click', closeSearch);
+  el.searchLayer.addEventListener('click', function (e) {
+    if (e.target.closest && e.target.closest('[data-action="search-close"]')) { closeSearch(); return; }
+    var hint = e.target.closest ? e.target.closest('[data-search-hint]') : null;
+    if (hint) { el.searchInput.value = hint.getAttribute('data-search-hint'); renderSearch(el.searchInput.value); return; }
+    var res = e.target.closest ? e.target.closest('[data-search-id]') : null;
+    if (res) chooseSearchResult(res.getAttribute('data-search-id'));
+  });
+  el.searchInput.addEventListener('input', function () { renderSearch(el.searchInput.value); });
+
+  /* ---------- V2 照片灯箱 ---------- */
+
+  var lb = { open: false, photos: [], index: 0, opener: null };
+
+  function renderLightbox() {
+    var p = lb.photos[lb.index];
+    if (!p) return;
+    el.lbImage.src = p.src;
+    el.lbImage.alt = p.alt || p.caption || '照片';
+    el.lbCaption.textContent = p.caption || '';
+    el.lbCaption.hidden = !p.caption;
+    el.lbCounter.textContent = pad2(lb.index + 1) + ' / ' + pad2(lb.photos.length);
+    var multi = lb.photos.length > 1;
+    el.lbPrev.hidden = !multi;
+    el.lbNext.hidden = !multi;
+  }
+
+  function openLightbox(photos, index) {
+    if (!photos || !photos.length) return;
+    lb.photos = photos;
+    lb.index = clamp(Number(index) || 0, 0, photos.length - 1);
+    lb.opener = document.activeElement;
+    lb.open = true;
+    el.lightbox.hidden = false;
+    el.body.classList.add('is-lightbox-open');
+    renderLightbox();
+    window.setTimeout(function () { try { el.lbClose.focus(); } catch (err) {} }, 40);
+  }
+
+  function closeLightbox() {
+    if (!lb.open) { el.lightbox.hidden = true; el.body.classList.remove('is-lightbox-open'); return; }
+    lb.open = false;
+    el.lightbox.hidden = true;
+    el.body.classList.remove('is-lightbox-open');
+    el.lbImage.removeAttribute('src');
+    var back = lb.opener; lb.opener = null;
+    if (back && back.focus) { try { back.focus({ preventScroll: true }); } catch (err) {} }
+  }
+
+  function stepLightbox(dir) {
+    if (!lb.open) return;
+    lb.index = (lb.index + dir + lb.photos.length) % lb.photos.length;
+    renderLightbox();
+  }
+
+  function openLightboxForMemory(m, index) {
+    if (!m || !m.photos) return;
+    var photos = m.photos.map(function (p, i) {
+      return { src: p.src || p.displayUrl, thumb: p.thumb || p.thumbUrl, caption: p.caption || '', alt: p.alt || p.caption || (m.title + ' · 第 ' + (i + 1) + ' 张') };
+    });
+    openLightbox(photos, index);
+  }
+
+  el.lbClose.addEventListener('click', closeLightbox);
+  el.lbPrev.addEventListener('click', function () { stepLightbox(-1); });
+  el.lbNext.addEventListener('click', function () { stepLightbox(1); });
+  el.lightbox.addEventListener('click', function (e) {
+    if (e.target.closest && e.target.closest('[data-action="lightbox-close"]')) closeLightbox();
   });
 
   /* ---------- 顶栏、控件与导航事件 ---------- */
@@ -1175,6 +1970,15 @@
   el.themeToggle.addEventListener('click', function () {
     applyTheme(state.theme === 'night' ? 'dawn' : 'night', true, true);
   });
+  el.studioBtn.addEventListener('click', openStudio);
+  el.lensEmpty.addEventListener('click', function (e) {
+    if (e.target.closest && e.target.closest('[data-action="open-studio"]')) openStudio();
+  });
+  if (el.viewStudio) {
+    el.viewStudio.addEventListener('click', function (e) {
+      if (e.target.closest && e.target.closest('[data-action="studio-cancel"]')) cancelStudio();
+    });
+  }
 
   for (var nl = 0; nl < navLinks.length; nl++) {
     (function (link) {
@@ -1202,6 +2006,7 @@
   el.mobileToday.addEventListener('click', goToday);
 
   el.indexList.addEventListener('click', function (e) {
+    if (e.target.closest && e.target.closest('[data-action="open-studio"]')) { openStudio(); return; }
     var row = e.target.closest ? e.target.closest('[data-index-mem]') : null;
     if (!row) return;
     state.indexScroll = window.scrollY;
@@ -1210,6 +2015,24 @@
   });
 
   el.viewDetail.addEventListener('click', function (e) {
+    var photoBtn = e.target.closest ? e.target.closest('.photo-open[data-photo-index]') : null;
+    if (photoBtn) {
+      var pm = memoriesById[state.detailId];
+      if (pm) openLightboxForMemory(pm, Number(photoBtn.getAttribute('data-photo-index')) || 0);
+      return;
+    }
+    var gscroll = e.target.closest ? e.target.closest('[data-gallery-scroll]') : null;
+    if (gscroll) {
+      var wrap = gscroll.closest('.gf-wrap');
+      var track = wrap ? wrap.querySelector('.gf-track') : null;
+      if (track) {
+        var dir = Number(gscroll.getAttribute('data-gallery-scroll')) || 1;
+        track.scrollBy({ left: dir * Math.max(220, track.clientWidth * 0.72), behavior: prefersReduced.matches ? 'auto' : 'smooth' });
+      }
+      return;
+    }
+    var del = e.target.closest ? e.target.closest('[data-action="delete-memory"]') : null;
+    if (del) { deleteCurrentMemory(state.detailId); return; }
     var back = e.target.closest ? e.target.closest('[data-action="detail-back"]') : null;
     if (back) { goBackFromDetail(); return; }
     var neighbor = e.target.closest ? e.target.closest('[data-neighbor]') : null;
@@ -1219,12 +2042,36 @@
     }
   });
 
+  el.viewDetail.addEventListener('scroll', function (e) {
+    var t = e.target;
+    if (t && t.classList && t.classList.contains('gf-track')) updateGalleryArrows(t.closest('.gf-wrap').parentElement);
+  }, true);
+
+  if (window.AfterglowStudio) {
+    window.AfterglowStudio.init({ today: TODAY_STR, onSave: saveStudioDraft, onSaved: handleStudioSaved });
+  }
+
   window.addEventListener('hashchange', function () {
     if (state.unlocked) applyRoute();
   });
 
   window.addEventListener('keydown', function (e) {
+    if (lb.open) {
+      if (e.key === 'Escape') { e.preventDefault(); closeLightbox(); }
+      else if (e.key === 'ArrowLeft') { e.preventDefault(); stepLightbox(-1); }
+      else if (e.key === 'ArrowRight') { e.preventDefault(); stepLightbox(1); }
+      return;
+    }
+    if (state.searchOpen) {
+      if (e.key === 'Escape') { e.preventDefault(); closeSearch(); }
+      return;
+    }
     if (!state.unlocked) return;
+    if (e.key === '/' && !(e.target && e.target.closest && e.target.closest('input, textarea, select, [contenteditable="true"]'))) {
+      e.preventDefault();
+      openSearch();
+      return;
+    }
     if (e.key === 'Escape' && state.view === 'detail') {
       e.preventDefault();
       goBackFromDetail();
@@ -1256,28 +2103,31 @@
   /* 原型调试入口：仅用于本地验收，不参与页面渲染 */
   window.AFTERGLOW_DEBUG = {
     snapshot: function () {
-      return { center: new Date(state.lens.center).toISOString(), span: state.lens.span, hoverId: state.hoverId, featuredId: state.featuredId, view: state.view, pointers: lensPointers.size, gesture: lensGesture && lensGesture.type };
+      return { center: new Date(state.lens.center).toISOString(), span: state.lens.span, hoverId: state.hoverId, featuredId: state.featuredId, view: state.view, pointers: lensPointers.size, gesture: lensGesture && lensGesture.type, mode: state.mode, unlocked: state.unlocked, gateMode: state.gateMode, memories: memories.length, memoryList: memories.map(function (m) { return { id: m.id, date: m.date, title: m.title, layout: m.layout || 'legacy', photos: m.photos ? m.photos.length : 0 }; }) };
     }
   };
 
-  function init() {
+  async function init() {
     initTheme();
     resizeDust();
     kickDust();
-    hydratePrivateUI();
 
-    var params = new URLSearchParams(location.search);
-    var autoDemo = params.get('demo') === '1';
-    var remembered = false;
-    try { remembered = sessionStorage.getItem('afterglow-unlocked') === '1'; } catch (err) {}
+    try { sessionStorage.removeItem('afterglow-unlocked'); } catch (err) {}
 
     if (!location.hash) {
       try { history.replaceState(null, '', '#/lens'); } catch (err) {}
     }
 
-    if (autoDemo || remembered) {
-      unlockApp({ immediate: true, quiet: true });
+    if (DEMO_MODE) {
+      state.mode = 'demo';
+      rebuildMemories(DATA);
+      hydratePrivateUI();
+      revealAppNow({ immediate: true, quiet: true });
+      return;
     }
+
+    state.mode = 'vault';
+    await initVaultGate();
   }
 
   init();
