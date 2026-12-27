@@ -53,7 +53,7 @@ npm run dev
 ![云备份设置](screenshots/17-cloud-modal.png)
 ![云备份已连接](screenshots/18-cloud-connected.png)
 
-- 上传的是**整份密文库的密文快照**（`format: afterglow-vault-snapshot`，`version: 1`）：`config`（KDF 盐和被封装过的密钥）+ 每条记忆的原始 AES-GCM 密文 + 每张展示图/缩略图的密文字节。没有明文标题、正文或图片。
+- GitHub 云备份是 `afterglow-vault-index` v2：`vault.json` 存 config 与 ID 清单，`records/e_*.json` 与 `records/b_*.json` 保存每条密文记录；`.afterglow` 导出文件是 `afterglow-vault-snapshot` v1（同样的密文、用于本机交接）。两种格式都不含明文标题、正文或图片。
 - 上传/恢复仍是整份快照覆盖，不做自动合并；两台设备不要同时编辑，后写入会覆盖先写入。每次上传用 Git Data API 生成一个**无父提交的根快照**，再强制把 `main` 指向它：正常仓库页只保留最新一份快照，不再按保存次数累积可见历史。GitHub 后端可能仍短暂保留不可达提交对象；要彻底清除须重建仓库或请 GitHub 清理。
 - 通过「忘记主口令 → 恢复密钥 → 新主口令」时，会重新生成 VK、重加密全部 entries / blobs，并显示新的恢复密钥；旧恢复密钥随即失效。链接、token 与账号设置仍在。
 - token 是仓库范围的凭据，存在浏览器里：共享设备或浏览器被入侵时可能被读取。这里用「只授权一个私密仓的 Contents 读写 + 短有效期」把影响限制到最小，但安全性不如由 Worker 持有 token 的方案。
@@ -150,7 +150,7 @@ screenshots/                  18 张最终截图（V2 + 云备份）
 - **语音小记**：工作台可录音（MediaRecorder，需麦克风权限）或选择音频文件；语音作为密文 blob 随该日保存，详情页可播放。
 - **PWA**：manifest、192/512 图标、Service Worker 离线壳；支持手机系统分享图片到「余温」的 share_target 收件箱（会等解锁后自动进入工作台）。
 
-**仍未实现的一项**：云同步目前仍上传整份密文快照；编辑时本地不重加密未变照片，但“按记忆/照片块只上传变动的”远端增量同步还没有完成。快照覆盖/无自动合并的限制仍在。
+**云同步现已按记录增量**：`vault.json` 变成 `afterglow-vault-index`（version 2）清单；每条 entry 和每个 blob 各自是 `records/e_<id>.json` / `records/b_<id>.json` 的密文记录文件。上传时用 Git blob SHA 对比远端树，只传新增或变化的记录，并删除不再引用的记录。`.afterglow` 导出文件仍是 v1 整份快照（用于本机交接）。快照覆盖/无自动合并的限制仍在。
 
 ## 已验收
 

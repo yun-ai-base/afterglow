@@ -2451,6 +2451,16 @@
     window.setTimeout(function () { backupCloudNow(true); }, 240);
   }
 
+  async function cloudGitBlobSha(bytes) {
+    var prefix = cloudEncoder.encode('blob ' + bytes.length + '\0');
+    var both = new Uint8Array(prefix.length + bytes.length);
+    both.set(prefix, 0); both.set(bytes, prefix.length);
+    var hash = await window.crypto.subtle.digest('SHA-1', both);
+    var arr = new Uint8Array(hash), out = '';
+    for (var i = 0; i < arr.length; i++) out += arr[i].toString(16).padStart(2, '0');
+    return out;
+  }
+
   async function backupCloudNow(auto) {
     if (!cloudTokenPresent()) { if (!auto) cloudSetStatus('先连接私密仓才能备份。', 'err'); return false; }
     if (state.cloudBusy) {
@@ -2464,9 +2474,8 @@
     cloudSetStatus('正在把这台设备的密文库快照加密上传…');
     try {
       var snap = await AfterglowVault.exportRawState();
-      var bytes = cloudEncoder.encode(JSON.stringify(snap));
-      if (bytes.length > 72 * 1024 * 1024) throw new Error('密文库快照超过 72 MB，这次没有上传。');
-      var content = cloudBase64FromBytes(bytes);
+      var limitBytes = cloudEncoder.encode(JSON.stringify(snap));
+      if (limitBytes.length > 72 * 1024 * 1024) throw new Error('密文库快照超过 72 MB，这次没有上传。');
       var repoBase = '/repos/' + CLOUD_OWNER + '/' + CLOUD_REPO;
       var postJson = function (path, body) { return ghApi(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }, token); };
       var headRef = await ghApi(repoBase + '/git/ref/heads/' + CLOUD_BRANCH, { method: 'GET' }, token);
@@ -2475,9 +2484,32 @@
       var headCommit = await ghApi(repoBase + '/git/commits/' + headSha, { method: 'GET' }, token);
       var baseTree = headCommit && headCommit.tree && headCommit.tree.sha;
       if (!baseTree) throw new Error('没能读取私密仓的树。');
-      var blob = await postJson(repoBase + '/git/blobs', { content: content, encoding: 'base64' });
-      var tree = await postJson(repoBase + '/git/trees', { base_tree: baseTree, tree: [{ path: CLOUD_FILE, mode: '100644', type: 'blob', sha: blob.sha }] });
-      var snapNow = new Date().toISOString();
+      var treeData = await ghApi(repoBase + '/git/trees/' + baseTree + '?recursive=1', { method: 'GET' }, token);
+      var remoteSha = {};
+      (treeData.tree || []).forEach(function (x) { if (x.type === 'blob') remoteSha[x.path] = x.sha; });
+      var changes = [];
+      var newPaths = {};
+      var uploadedCount = 0;
+      async function addRecordFile(text, path) {
+        newPaths[path] = true;
+        var recBytes = cloudEncoder.encode(text);
+        var recSha = await cloudGitBlobSha(recBytes);
+        if (remoteSha[path] === recSha) return;
+        var rb = await postJson(repoBase + '/git/blobs', { content: cloudBase64FromBytes(recBytes), encoding: 'base64' });
+        changes.push({ path: path, mode: '100644', type: 'blob', sha: rb.sha });
+        uploadedCount++;
+      }
+      for (var ei = 0; ei < snap.entries.length; ei++) await addRecordFile(JSON.stringify(snap.entries[ei]), 'records/e_' + snap.entries[ei].id + '.json');
+      for (var bi = 0; bi < snap.blobs.length; bi++) await addRecordFile(JSON.stringify(snap.blobs[bi]), 'records/b_' + snap.blobs[bi].id + '.json');
+      var manifest = { format: 'afterglow-vault-index', version: 2, exportedAt: new Date().toISOString(), config: snap.config, entries: snap.entries.map(function (e) { return e.id; }), blobs: snap.blobs.map(function (b) { return b.id; }) };
+      var manifestBytes = cloudEncoder.encode(JSON.stringify(manifest));
+      var mblob = await postJson(repoBase + '/git/blobs', { content: cloudBase64FromBytes(manifestBytes), encoding: 'base64' });
+      changes.push({ path: CLOUD_FILE, mode: '100644', type: 'blob', sha: mblob.sha });
+      Object.keys(remoteSha).forEach(function (path) {
+        if (path.indexOf('records/') === 0 && !newPaths[path]) changes.push({ path: path, mode: '100644', type: 'blob', sha: null });
+      });
+      var tree = await postJson(repoBase + '/git/trees', { base_tree: baseTree, tree: changes });
+      var snapNow = manifest.exportedAt;
       var rootCommit = await postJson(repoBase + '/git/commits', {
         message: 'vault: encrypted snapshot ' + snapNow,
         tree: tree.sha,
@@ -2492,12 +2524,12 @@
       state.cloud.lastSyncAt = snapNow;
       state.cloud.lastCommitSha = rootCommit.sha;
       state.cloud.remotePresent = true;
-      state.cloud.remoteSha = blob.sha;
+      state.cloud.remoteSha = mblob.sha;
       state.cloud.lastCount = snap.entries.length;
       state.cloud.lastBlobCount = snap.blobs.length;
       await AfterglowVault.putSetting('github_sync', state.cloud);
       updateCloudUI();
-      cloudSetStatus('已加密上传 · ' + snap.entries.length + ' 段记忆，' + snap.blobs.length + ' 个密文图片块。', 'ok');
+      cloudSetStatus('已增量加密上传 · ' + snap.entries.length + ' 段记忆，' + snap.blobs.length + ' 个密文图片块 · 本次新写 ' + uploadedCount + ' 个记录文件。', 'ok');
       if (auto) { if (state.unlocked) showToast('已加密备份到 GitHub 私密仓', 1800); }
       else showToast('已加密上传私密仓', 1800);
       return true;
@@ -2530,7 +2562,7 @@
       var text = await res.text();
       var snapshot = null;
       try { snapshot = JSON.parse(text); } catch (parseErr) { snapshot = null; }
-      function snapshotLooksOk(s) { return !!(s && s.format === 'afterglow-vault-snapshot'); }
+      function snapshotLooksOk(s) { return !!(s && (s.format === 'afterglow-vault-snapshot' || s.format === 'afterglow-vault-index')); }
       if (!snapshotLooksOk(snapshot)) {
         // 有些手机内置浏览器会忽略 raw Accept，返回 Contents API 的 metadata（含 base64 content）。先解码这个包装。
         var wrapper = snapshot;
@@ -2546,6 +2578,35 @@
         }
       }
       if (!snapshotLooksOk(snapshot)) throw new Error('INVALID_SNAPSHOT');
+      if (snapshot.format === 'afterglow-vault-index') {
+        if (snapshot.version !== 2 || !Array.isArray(snapshot.entries) || !Array.isArray(snapshot.blobs)) throw new Error('INVALID_SNAPSHOT');
+        var rbBase = '/repos/' + CLOUD_OWNER + '/' + CLOUD_REPO;
+        var rref = await ghApi(rbBase + '/git/ref/heads/' + CLOUD_BRANCH, { method: 'GET' }, token);
+        var rcommit = await ghApi(rbBase + '/git/commits/' + rref.object.sha, { method: 'GET' }, token);
+        var rtree = await ghApi(rbBase + '/git/trees/' + rcommit.tree.sha + '?recursive=1', { method: 'GET' }, token);
+        var rmap = {};
+        (rtree.tree || []).forEach(function (x) { if (x.type === 'blob') rmap[x.path] = x.sha; });
+        cloudSetStatus('正在读取 ' + snapshot.entries.length + ' 条密文记录…');
+        async function readRecordSet(ids, prefix) {
+          if (ids.length > 5000) throw new Error('INVALID_SNAPSHOT');
+          var out = [];
+          for (var i = 0; i < ids.length; i += 8) {
+            var chunk = await Promise.all(ids.slice(i, i + 8).map(async function (id) {
+              if (!/^[A-Za-z0-9_-]{1,120}$/.test(String(id))) throw new Error('INVALID_SNAPSHOT');
+              var sha = rmap['records/' + prefix + id + '.json'];
+              if (!sha) throw new Error('INVALID_SNAPSHOT');
+              var blobObj = await ghApi(rbBase + '/git/blobs/' + sha, { method: 'GET' }, token);
+              if (!blobObj || !blobObj.content) throw new Error('INVALID_SNAPSHOT');
+              return JSON.parse(cloudDecodeBase64Utf8(blobObj.content));
+            }));
+            for (var j = 0; j < chunk.length; j++) out.push(chunk[j]);
+          }
+          return out;
+        }
+        var allEntries = await readRecordSet(snapshot.entries, 'e_');
+        var allBlobs = await readRecordSet(snapshot.blobs, 'b_');
+        snapshot = { format: 'afterglow-vault-snapshot', version: 1, exportedAt: snapshot.exportedAt, config: snapshot.config, entries: allEntries, blobs: allBlobs };
+      }
       var counts = await AfterglowVault.importRawState(snapshot);
       state.cloud.lastSyncAt = snapshot.exportedAt || new Date().toISOString();
       state.cloud.remotePresent = true;
