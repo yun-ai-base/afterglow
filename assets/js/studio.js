@@ -4,7 +4,7 @@
   var MAX_PHOTOS = 24;
   var MAX_FILE_BYTES = 60 * 1024 * 1024;
   var api = null;
-  var st = { active: false, editingId: null, photos: [], layout: 'auto', busy: false, saving: false, dragUid: null, dragArmed: null, date: '', baselineSig: '', voice: null, recorder: null, recStream: null, recChunks: [], recording: false, ignoreRecStop: false };
+  var st = { active: false, editingId: null, focusUid: null, photos: [], layout: 'auto', busy: false, saving: false, dragUid: null, dragArmed: null, date: '', baselineSig: '', voice: null, recorder: null, recStream: null, recChunks: [], recording: false, ignoreRecStop: false };
   var el = {};
 
   function $(id) { return document.getElementById(id); }
@@ -27,9 +27,11 @@
     el.view = $('viewStudio');
     el.drop = $('studioDrop');
     el.file = $('studioFileInput');
+    el.replaceInput = $('studioReplaceInput');
     el.addMore = $('studioAddMore');
     el.uploadHead = $('studioUploadHead');
     el.photoCount = $('studioPhotoCount');
+    el.totalSize = $('studioTotalSize');
     el.photos = $('studioPhotos');
     el.photoHelp = $('studioPhotoHelp');
     el.processing = $('studioProcessing');
@@ -50,6 +52,12 @@
     el.voiceAudio = $('studioVoiceAudio');
     el.voiceName = $('studioVoiceName');
     el.voiceRemove = $('studioVoiceRemove');
+    el.focusModal = $('focusModal');
+    el.focusStage = document.querySelector('#focusModal .focus-stage');
+    el.focusImage = $('focusImage');
+    el.focusClose = $('focusClose');
+    el.focusCenter = $('focusCenter');
+    el.focusDone = $('focusDone');
     el.layouts = $('studioLayouts');
     el.layoutNote = $('studioLayoutNote');
     el.previewInfo = $('studioPreviewInfo');
@@ -218,6 +226,7 @@
     return {
       src: p.displayUrl, previewSrc: p.thumbUrl, thumb: p.thumbUrl,
       width: p.width, height: p.height, caption: p.caption || '',
+      focusX: p.focusX == null ? 50 : p.focusX, focusY: p.focusY == null ? 50 : p.focusY, cropZoom: p.cropZoom || 1,
       alt: p.caption || p.name || '新上传的照片'
     };
   }
@@ -252,9 +261,10 @@
 
   function photoCardHTML(p, index) {
     var cover = index === 0;
+    var fx = p.focusX == null ? 50 : p.focusX, fy = p.focusY == null ? 50 : p.focusY, fz = p.cropZoom || 1;
     return '<article class="upload-item' + (cover ? ' is-cover' : '') + '" data-uid="' + p.uid + '" draggable="true">' +
       '<div class="upload-image-wrap">' +
-        '<img src="' + esc(p.thumbUrl) + '" alt="" draggable="false">' +
+        '<img src="' + esc(p.thumbUrl) + '" alt="" draggable="false" style="object-position:' + fx + '% ' + fy + '%;transform:scale(' + fz + ');transform-origin:' + fx + '% ' + fy + '%">' +
         '<span class="upload-index" aria-hidden="true">' + pad2(index + 1) + '</span>' +
         '<span class="upload-grip" title="拖动排序" aria-hidden="true">⋮⋮</span>' +
         '<button class="upload-cover' + (cover ? ' is-cover' : '') + '" type="button" data-upload-action="cover" aria-label="' + (cover ? '封面照片' : '设为封面照片') + '" title="' + (cover ? '封面照片' : '设为封面') + '">' + (cover ? '★' : '☆') + '</button>' +
@@ -263,7 +273,7 @@
       '<div class="upload-item-body">' +
         '<div class="upload-fileline"><span class="upload-name" title="' + esc(p.name) + '">' + esc(p.name) + '</span><span class="upload-dims">' + p.width + ' × ' + p.height + ' · ' + kb(p.displayBlob.size) + '</span></div>' +
         '<input class="upload-caption" type="text" maxlength="60" value="' + esc(p.caption) + '" placeholder="给这张照片写一句（可不填）" aria-label="第 ' + (index + 1) + ' 张照片的说明">' +
-        '<div class="upload-controls"><button type="button" data-upload-action="left"' + (index === 0 ? ' disabled' : '') + ' aria-label="向前移一张">‹</button><span>' + pad2(index + 1) + ' / ' + pad2(st.photos.length) + '</span><button type="button" data-upload-action="right"' + (index === st.photos.length - 1 ? ' disabled' : '') + ' aria-label="向后移一张">›</button></div>' +
+        '<div class="upload-controls"><button type="button" data-upload-action="left"' + (index === 0 ? ' disabled' : '') + ' aria-label="向前移一张">‹</button><span>' + pad2(index + 1) + ' / ' + pad2(st.photos.length) + '</span><button type="button" data-upload-action="right"' + (index === st.photos.length - 1 ? ' disabled' : '') + ' aria-label="向后移一张">›</button><button type="button" data-upload-action="focus" title="裁切焦点" aria-label="设置裁切焦点">◎</button><button type="button" data-upload-action="replace" title="替换这张照片" aria-label="替换这张照片">↻</button></div>' +
       '</div>' +
     '</article>';
   }
@@ -271,6 +281,7 @@
   function renderManager() {
     el.photos.innerHTML = st.photos.map(photoCardHTML).join('');
     el.photoCount.textContent = String(st.photos.length);
+    if (el.totalSize) { var ts = 0; st.photos.forEach(function (p) { ts += (p.displayBlob ? p.displayBlob.size : 0) + (p.thumbBlob ? p.thumbBlob.size : 0); }); el.totalSize.textContent = kb(ts); }
     el.uploadHead.hidden = st.photos.length === 0;
     el.photoHelp.hidden = st.photos.length < 2;
   }
@@ -278,6 +289,68 @@
   function renderAll() {
     renderManager();
     updatePreview();
+  }
+
+  function openFocus(uidValue) {
+    var p = st.photos.filter(function (x) { return x.uid === uidValue; })[0];
+    if (!p) return;
+    st.focusUid = uidValue;
+    el.focusImage.classList.add('crop-preview');
+    el.focusImage.src = p.displayUrl || p.thumbUrl;
+    var fx = p.focusX == null ? 50 : p.focusX, fy = p.focusY == null ? 50 : p.focusY;
+    el.focusImage.style.setProperty('--fx', fx + '%'); el.focusImage.style.setProperty('--fy', fy + '%'); el.focusImage.style.setProperty('--fz', p.cropZoom || 1);
+    el.focusStage.style.setProperty('--fx', fx + '%'); el.focusStage.style.setProperty('--fy', fy + '%');
+    el.focusModal.hidden = false;
+    document.body.classList.add('is-focus-open');
+    window.setTimeout(function () { try { el.focusClose.focus(); } catch (err) {} }, 50);
+  }
+
+  function closeFocus() {
+    st.focusUid = null;
+    el.focusModal.hidden = true;
+    document.body.classList.remove('is-focus-open');
+  }
+
+  function setFocusFromPoint(clientX, clientY) {
+    if (!st.focusUid) return;
+    var p = st.photos.filter(function (x) { return x.uid === st.focusUid; })[0];
+    if (!p) return;
+    var rect = el.focusImage.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    p.focusX = Math.round(clamp((clientX - rect.left) / rect.width, 0, 1) * 100);
+    p.focusY = Math.round(clamp((clientY - rect.top) / rect.height, 0, 1) * 100);
+    el.focusImage.style.setProperty('--fx', p.focusX + '%'); el.focusImage.style.setProperty('--fy', p.focusY + '%');
+    el.focusStage.style.setProperty('--fx', p.focusX + '%'); el.focusStage.style.setProperty('--fy', p.focusY + '%');
+    renderAll();
+  }
+
+  function centerFocus() {
+    if (!st.focusUid) return;
+    var p = st.photos.filter(function (x) { return x.uid === st.focusUid; })[0];
+    if (!p) return;
+    p.focusX = 50; p.focusY = 50; p.cropZoom = 1;
+    el.focusImage.style.setProperty('--fx', '50%'); el.focusImage.style.setProperty('--fy', '50%'); el.focusImage.style.setProperty('--fz', 1);
+    el.focusStage.style.setProperty('--fx', '50%'); el.focusStage.style.setProperty('--fy', '50%');
+    renderAll();
+  }
+
+  async function replaceWithFile(file) {
+    if (!file || !st.replaceUid || st.busy || st.saving) return;
+    var idx = st.photos.findIndex(function (x) { return x.uid === st.replaceUid; });
+    if (idx < 0) return;
+    var old = st.photos[idx];
+    st.busy = true; el.processing.hidden = false; el.drop.classList.add('is-busy'); el.save.disabled = true;
+    try {
+      var np = await processFile(file);
+      np.caption = old.caption || '';
+      np.focusX = old.focusX == null ? 50 : old.focusX; np.focusY = old.focusY == null ? 50 : old.focusY; np.cropZoom = old.cropZoom || 1;
+      revokePhoto(old);
+      st.photos[idx] = np;
+      st.replaceUid = null;
+      clearError();
+      renderAll();
+    } catch (e) { setError('没能替换这张照片：浏览器无法读取这张图片。'); }
+    finally { st.busy = false; el.processing.hidden = true; el.drop.classList.remove('is-busy'); el.replaceInput.value = ''; updatePreview(); }
   }
 
   function clearDragMarks() {
@@ -400,32 +473,46 @@
     if (/svg/i.test(file.type) || /\.svg$/i.test(file.name)) throw new Error('SVG_UNSUPPORTED');
     var bitmap = await decodeFile(file);
     var w = bitmap.width, h = bitmap.height;
-    var scale = Math.min(1, 1800 / Math.max(w, h));
+    var scale = Math.min(1, 1600 / Math.max(w, h));
     var dw = Math.max(1, Math.round(w * scale)), dh = Math.max(1, Math.round(h * scale));
     var displayCanvas = document.createElement('canvas');
     displayCanvas.width = dw; displayCanvas.height = dh;
     var dctx = displayCanvas.getContext('2d');
     dctx.imageSmoothingEnabled = true; dctx.imageSmoothingQuality = 'high';
     dctx.drawImage(bitmap, 0, 0, dw, dh);
-    var displayBlob = await canvasBlob(displayCanvas, 0.82);
+    var displayBlob = await canvasBlob(displayCanvas, 0.80);
+    var dq = 0.80;
+    while (displayBlob.size > 360 * 1024 && dq > 0.50) { dq -= 0.06; displayBlob = await canvasBlob(displayCanvas, dq); }
+    if (displayBlob.size > 420 * 1024) {
+      var scale2 = Math.min(1, 1280 / Math.max(w, h));
+      dw = Math.max(1, Math.round(w * scale2)); dh = Math.max(1, Math.round(h * scale2));
+      var smallCanvas = document.createElement('canvas'); smallCanvas.width = dw; smallCanvas.height = dh;
+      var sctx = smallCanvas.getContext('2d'); sctx.imageSmoothingEnabled = true; sctx.imageSmoothingQuality = 'high';
+      sctx.drawImage(bitmap, 0, 0, dw, dh);
+      displayCanvas = smallCanvas; displayBlob = await canvasBlob(displayCanvas, 0.72);
+      var dq2 = 0.72;
+      while (displayBlob.size > 300 * 1024 && dq2 > 0.50) { dq2 -= 0.06; displayBlob = await canvasBlob(displayCanvas, dq2); }
+    }
 
-    var tscale = Math.min(1, 600 / Math.max(w, h));
+    var tscale = Math.min(1, 480 / Math.max(w, h));
     var tw = Math.max(1, Math.round(w * tscale)), th = Math.max(1, Math.round(h * tscale));
     var thumbCanvas = document.createElement('canvas');
     thumbCanvas.width = tw; thumbCanvas.height = th;
     var tctx = thumbCanvas.getContext('2d', { willReadFrequently: true });
     tctx.imageSmoothingEnabled = true; tctx.imageSmoothingQuality = 'high';
     tctx.drawImage(bitmap, 0, 0, tw, th);
-    var thumbBlob = await canvasBlob(thumbCanvas, 0.78);
+    var thumbBlob = await canvasBlob(thumbCanvas, 0.70);
+    var tq = 0.70;
+    while (thumbBlob.size > 70 * 1024 && tq > 0.48) { tq -= 0.07; thumbBlob = await canvasBlob(thumbCanvas, tq); }
     var palette = extractPalette(thumbCanvas);
     if (bitmap.close) bitmap.close();
 
     return {
       uid: uid(), name: file.name || '未命名照片', originalBytes: file.size,
-      width: w, height: h,
+      width: dw, height: dh,
       displayBlob: displayBlob, thumbBlob: thumbBlob,
       displayUrl: URL.createObjectURL(displayBlob), thumbUrl: URL.createObjectURL(thumbBlob),
-      caption: '', palette: palette
+      caption: '', palette: palette, focusX: 50, focusY: 50, cropZoom: 1
     };
   }
 
@@ -505,7 +592,7 @@
       palette: (st.photos[0] && st.photos[0].palette) || ['#e8ae64', '#7fa093', '#243a34'],
       id: st.editingId || null,
       photos: st.photos.map(function (p) {
-        return { id: p.origId || null, uid: p.uid, name: p.name, width: p.width, height: p.height, caption: p.caption.trim(), palette: p.palette, displayBlob: p.displayBlob, thumbBlob: p.thumbBlob };
+        return { id: p.origId || null, uid: p.uid, name: p.name, width: p.width, height: p.height, caption: p.caption.trim(), palette: p.palette, focusX: p.focusX == null ? 50 : p.focusX, focusY: p.focusY == null ? 50 : p.focusY, cropZoom: p.cropZoom || 1, displayBlob: p.displayBlob, thumbBlob: p.thumbBlob };
       })
     };
   }
@@ -591,6 +678,7 @@
       return {
         uid: uid(), origId: p.id || null, name: p.name || '已收下的照片',
         width: p.width, height: p.height, caption: p.caption || '',
+        focusX: p.focusX == null ? 50 : p.focusX, focusY: p.focusY == null ? 50 : p.focusY, cropZoom: p.cropZoom || 1,
         palette: p.palette || null, displayBlob: p.displayBlob, thumbBlob: p.thumbBlob,
         displayUrl: URL.createObjectURL(p.displayBlob), thumbUrl: URL.createObjectURL(p.thumbBlob)
       };
@@ -640,6 +728,8 @@
       else if (action === 'remove') removeBy(id);
       else if (action === 'left') moveBy(id, -1);
       else if (action === 'right') moveBy(id, 1);
+      else if (action === 'focus') openFocus(id);
+      else if (action === 'replace') { st.replaceUid = id; el.replaceInput.value = ''; el.replaceInput.click(); }
     });
 
     el.photos.addEventListener('input', function (e) {
@@ -688,6 +778,12 @@
     [el.title, el.lede, el.chapter, el.date].forEach(function (i) { i.addEventListener('input', updatePreview); });
     el.date.addEventListener('change', updatePreview);
 
+    el.replaceInput.addEventListener('change', function () { replaceWithFile(el.replaceInput.files[0]); });
+    el.focusStage.addEventListener('click', function (e) { setFocusFromPoint(e.clientX, e.clientY); });
+    el.focusClose.addEventListener('click', closeFocus);
+    el.focusDone.addEventListener('click', closeFocus);
+    el.focusCenter.addEventListener('click', centerFocus);
+    el.focusModal.addEventListener('click', function (e) { if (e.target.closest && e.target.closest('[data-action="focus-close"]')) closeFocus(); });
     el.save.addEventListener('click', handleSave);
     el.voiceInput.addEventListener('change', function () { addVoiceFile(el.voiceInput.files[0]); });
     el.voicePick.addEventListener('click', function () { el.voiceInput.click(); });

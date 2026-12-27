@@ -1946,7 +1946,7 @@
       body: m.body || [], notes: m.notes || [], quote: m.quote || '',
       tags: m.tags || [], layout: m.layout || 'auto', palette: m.palette || [],
       photos: (m.photos || []).map(function (p) {
-        return { id: p.id, displayId: p.displayId, thumbId: p.thumbId, width: p.width, height: p.height, mime: p.mime || 'image/webp', caption: p.caption || '', alt: p.alt || '', palette: p.palette || null };
+        return { id: p.id, displayId: p.displayId, thumbId: p.thumbId, width: p.width, height: p.height, mime: p.mime || 'image/webp', caption: p.caption || '', alt: p.alt || '', palette: p.palette || null, focusX: p.focusX == null ? 50 : p.focusX, focusY: p.focusY == null ? 50 : p.focusY, cropZoom: p.cropZoom || 1 };
       })
     };
     if (m.capsuleUntil) out.capsuleUntil = m.capsuleUntil;
@@ -1971,7 +1971,10 @@
           id: old.id, displayId: old.displayId, thumbId: old.thumbId,
           width: old.width, height: old.height, mime: old.mime || 'image/webp',
           caption: p.caption || '', alt: p.caption || draft.title,
-          palette: p.palette || old.palette || draft.palette
+          palette: p.palette || old.palette || draft.palette,
+          focusX: p.focusX == null ? (old.focusX == null ? 50 : old.focusX) : p.focusX,
+          focusY: p.focusY == null ? (old.focusY == null ? 50 : old.focusY) : p.focusY,
+          cropZoom: p.cropZoom || old.cropZoom || 1
         });
         continue;
       }
@@ -1983,7 +1986,8 @@
         id: AfterglowVault.randomId('p_'), displayId: displayId, thumbId: thumbId,
         width: p.width, height: p.height, mime: p.displayBlob.type || 'image/webp',
         caption: p.caption || '', alt: p.caption || draft.title,
-        palette: p.palette || draft.palette
+        palette: p.palette || draft.palette,
+        focusX: p.focusX == null ? 50 : p.focusX, focusY: p.focusY == null ? 50 : p.focusY, cropZoom: p.cropZoom || 1
       });
     }
     var voice = null;
@@ -2062,7 +2066,7 @@
       try {
         var displayBlob = await (await fetch(p.src)).blob();
         var thumbBlob = await (await fetch(p.thumb)).blob();
-        photos.push({ id: p.id, name: p.fileName || '已收下的照片', width: p.width, height: p.height, caption: p.caption || '', palette: p.palette || null, displayBlob: displayBlob, thumbBlob: thumbBlob });
+        photos.push({ id: p.id, name: p.fileName || '已收下的照片', width: p.width, height: p.height, caption: p.caption || '', palette: p.palette || null, focusX: p.focusX == null ? 50 : p.focusX, focusY: p.focusY == null ? 50 : p.focusY, cropZoom: p.cropZoom || 1, displayBlob: displayBlob, thumbBlob: thumbBlob });
       } catch (err) {}
     }
     if (!photos.length) { showToast('这一天没有可编辑的照片。', 2400); return; }
@@ -2250,6 +2254,8 @@
   var cloudEncoder = new TextEncoder();
   var cloudDecoder = new TextDecoder();
   var cloudBackupQueued = false;
+  var cloudRetryTimer = null;
+  var cloudRetryUsed = false;
 
   function cloudTokenPresent() { return !!(state.cloud && state.cloud.token); }
 
@@ -2448,6 +2454,7 @@
 
   function scheduleCloudBackup() {
     if (!cloudTokenPresent() || !state.vaultKey || !state.unlocked) return;
+    cloudRetryUsed = false;
     window.setTimeout(function () { backupCloudNow(true); }, 240);
   }
 
@@ -2528,6 +2535,8 @@
       state.cloud.lastCount = snap.entries.length;
       state.cloud.lastBlobCount = snap.blobs.length;
       await AfterglowVault.putSetting('github_sync', state.cloud);
+      cloudRetryUsed = false;
+      if (cloudRetryTimer) { window.clearTimeout(cloudRetryTimer); cloudRetryTimer = null; }
       updateCloudUI();
       cloudSetStatus('已增量加密上传 · ' + snap.entries.length + ' 段记忆，' + snap.blobs.length + ' 个密文图片块 · 本次新写 ' + uploadedCount + ' 个记录文件。', 'ok');
       if (auto) { if (state.unlocked) showToast('已加密备份到 GitHub 私密仓', 1800); }
@@ -2535,7 +2544,13 @@
       return true;
     } catch (err) {
       cloudSetStatus(cloudErrorMessage(err), 'err');
-      if (auto) { if (state.unlocked) showToast('云端备份失败：' + cloudErrorMessage(err), 3200); }
+      var willRetry = !!(auto && err && err.code === 'CLOUD_NETWORK' && !cloudRetryUsed);
+      if (auto) { if (state.unlocked) showToast(willRetry ? '云端备份网络中断 · 5 秒后自动重试一次' : '云端备份失败：' + cloudErrorMessage(err), 3200); }
+      if (willRetry) {
+        cloudRetryUsed = true;
+        if (cloudRetryTimer) window.clearTimeout(cloudRetryTimer);
+        cloudRetryTimer = window.setTimeout(function () { cloudRetryTimer = null; if (state.unlocked && cloudTokenPresent() && !state.cloudBusy) backupCloudNow(true); }, 5000);
+      }
       return false;
     } finally {
       setCloudBusy(false);

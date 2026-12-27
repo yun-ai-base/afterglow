@@ -24,9 +24,9 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="assets/css/fonts.css?v=20261227f">
-  <link rel="stylesheet" href="assets/css/app.css?v=20261227f">
-  <link rel="stylesheet" href="assets/css/v2.css?v=20261227f">
+  <link rel="stylesheet" href="assets/css/fonts.css?v=20261227g">
+  <link rel="stylesheet" href="assets/css/app.css?v=20261227g">
+  <link rel="stylesheet" href="assets/css/v2.css?v=20261227g">
 </head>
 <body data-view="lens" class="is-locked">
   <div class="atmosphere" aria-hidden="true">
@@ -226,12 +226,13 @@
                 <div class="step-head"><span class="step-num">01</span><h2 id="studioStep1Title">先收下照片</h2><span class="step-note">一次可多选 · 最多 24 张 · 支持拖拽排序</span></div>
                 <div class="studio-drop" id="studioDrop" role="button" tabindex="0" aria-label="上传照片：点击选择或拖入多张图片">
                   <span class="studio-drop-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 16V4M7.5 8.5 12 4l4.5 4.5"/><path d="M4 15v3.2A1.8 1.8 0 0 0 5.8 20h12.4a1.8 1.8 0 0 0 1.8-1.8V15"/></svg></span>
-                  <span class="studio-drop-copy"><strong>拖入多张照片，或点击选择</strong><small>JPG / PNG / WebP · 本机压缩去 EXIF · 不经过服务器</small></span>
+                  <span class="studio-drop-copy"><strong>拖入多张照片，或点击选择</strong><small>JPG / PNG / WebP · 本机压缩（长边≤1600）· 不经过服务器</small></span>
                   <span class="studio-drop-btn">选择照片 <span>＋</span></span>
                   <input type="file" id="studioFileInput" accept="image/*" multiple hidden>
+                  <input type="file" id="studioReplaceInput" accept="image/*" hidden>
                 </div>
                 <div class="studio-processing" id="studioProcessing" hidden><span class="spinner" aria-hidden="true"></span><span id="studioProgressText">正在收下照片…</span></div>
-                <div class="studio-upload-head" id="studioUploadHead" hidden><span>已收下 <b id="studioPhotoCount">0</b> 张照片</span><button type="button" id="studioAddMore">＋ 继续添加</button></div>
+                <div class="studio-upload-head" id="studioUploadHead" hidden><span>已收下 <b id="studioPhotoCount">0</b> 张照片 · 共 <span id="studioTotalSize">0 KB</span></span><button type="button" id="studioAddMore">＋ 继续添加</button></div>
                 <div class="studio-photos" id="studioPhotos"></div>
                 <p class="studio-help" id="studioPhotoHelp" hidden>拖动左上角的手柄或使用 ‹ › 调整顺序；点星标设为封面。</p>
               </section>
@@ -404,10 +405,22 @@
       <p class="trash-empty" id="capsuleEmpty" hidden>现在没有等待开启的胶囊。</p>
     </section>
   </div>
-  <script src="assets/js/data.js?v=20261227f"></script>
-  <script src="assets/js/vault.js?v=20261227f"></script>
-  <script src="assets/js/gallery.js?v=20261227f"></script>
-  <script src="assets/js/studio.js?v=20261227f"></script>
-  <script defer src="assets/js/app.js?v=20261227f"></script>
+
+  <!-- V3 · 照片裁切焦点 -->
+  <div class="focus-layer" id="focusModal" hidden>
+    <div class="focus-scrim" data-action="focus-close"></div>
+    <section class="focus-card" role="dialog" aria-modal="true" aria-labelledby="focusTitle" tabindex="-1">
+      <div class="cloud-top"><div class="eyebrow"><span class="eyebrow-line"></span>FOCAL POINT · 裁切焦点</div><button class="cloud-close" id="focusClose" type="button" data-action="focus-close" aria-label="关闭裁切焦点">×</button></div>
+      <h2 id="focusTitle">把视觉中心放在哪里？</h2>
+      <p class="cloud-lead">点一下照片想保留的位置。它在窗景、错落、印样与长卷里都会按这个焦点裁切。</p>
+      <div class="focus-stage"><img id="focusImage" alt="正在设置裁切焦点的照片" draggable="false"></div>
+      <div class="focus-actions"><button type="button" class="book-btn" id="focusCenter">居中</button><button type="button" class="book-btn focus-done" id="focusDone">完成</button></div>
+    </section>
+  </div>
+  <script src="assets/js/data.js?v=20261227g"></script>
+  <script src="assets/js/vault.js?v=20261227g"></script>
+  <script src="assets/js/gallery.js?v=20261227g"></script>
+  <script src="assets/js/studio.js?v=20261227g"></script>
+  <script defer src="assets/js/app.js?v=20261227g"></script>
 </body>
 </html>

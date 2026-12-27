@@ -39,10 +39,14 @@
     var src = preview && photo.previewSrc ? photo.previewSrc : photo.src;
     if (!src && photo.thumb) src = photo.thumb;
     var alt = photo.alt || photo.caption || ('第 ' + (index + 1) + ' 张照片');
+    var fx = Number(photo.focusX), fy = Number(photo.focusY), fz = Number(photo.cropZoom);
+    if (!isFinite(fx)) fx = 50; if (!isFinite(fy)) fy = 50; if (!isFinite(fz)) fz = 1;
+    fx = Math.max(0, Math.min(100, fx)); fy = Math.max(0, Math.min(100, fy)); fz = Math.max(1, Math.min(3, fz));
+    var focusStyle = ' style="--fx:' + fx + '%;--fy:' + fy + '%;--fz:' + fz + '"';
     var caption = photo.caption ? '<span class="photo-tile-caption">' + esc(photo.caption) + '</span>' : '';
     return '<figure class="photo-tile ' + (cls || '') + '">' +
       '<button class="photo-open" type="button" data-photo-index="' + index + '" aria-label="查看大图 ' + (index + 1) + ' / ' + count + (photo.caption ? '：' + esc(photo.caption) : '') + '">' +
-        '<img src="' + esc(src) + '" alt="' + esc(alt) + '" loading="' + (index < 3 ? 'eager' : 'lazy') + '" draggable="false">' +
+        '<img src="' + esc(src) + '" alt="' + esc(alt) + '" loading="' + (index < 3 ? 'eager' : 'lazy') + '" draggable="false"' + focusStyle + '>' +
         '<span class="photo-num" aria-hidden="true">' + pad2(index + 1) + '</span>' +
         caption +
       '</button>' +
