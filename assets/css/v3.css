@@ -302,7 +302,7 @@ html[data-theme="dawn"] .settings-status[data-tone="ok"] { color: #3f7a55; }
 }
 @keyframes drawerUp { from { transform: translateY(24px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
 
-@media (max-width: 380px) {
+@media (max-width: 420px) {
   .topbar { padding: 0 10px; gap: 4px; }
   .top-actions { gap: 0; }
   .top-action, .icon-btn { width: 30px; height: 30px; }
