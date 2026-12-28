@@ -27,7 +27,8 @@
   <link rel="stylesheet" href="assets/css/fonts.css?v=20261227h">
   <link rel="stylesheet" href="assets/css/app.css?v=20261227i">
   <link rel="stylesheet" href="assets/css/v2.css?v=20261227i">
-  <link rel="stylesheet" href="assets/css/v3.css?v=20261228a">
+  <link rel="stylesheet" href="assets/css/v3.css?v=20261228b">
+  <link rel="stylesheet" href="assets/css/music.css?v=20261228b">
 </head>
 <body data-view="lens" class="is-locked">
   <div class="atmosphere" aria-hidden="true">
@@ -47,7 +48,12 @@
         <svg class="brand-mark" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="17.5" fill="none" stroke="currentColor" stroke-opacity=".28"/><path d="M6.5 24.8c5-4.2 9.8-4.5 14.3-1.8 4.2 2.5 8.2 2.1 12.7-1.1" fill="none" stroke="var(--accent)" stroke-width="1.6" stroke-linecap="round"/><circle cx="20" cy="18" r="4.6" fill="var(--accent)"/></svg>
         <span class="brand-words"><span class="brand-cn">余温</span><span class="brand-en">AFTERGLOW</span></span>
       </div>
-      <span class="gate-stamp">PRIVATE TIME CAPSULE <i></i> MMXXVI</span>
+      <div class="gate-head-side">
+        <button class="gate-music" id="gateMusicBtn" type="button" aria-pressed="false" aria-label="开启场景音乐" title="场景音乐 · 已关闭（点击开启）">
+          <span class="music-bars" aria-hidden="true"><i></i><i></i><i></i></span><span>场景音乐</span>
+        </button>
+        <span class="gate-stamp">PRIVATE TIME CAPSULE <i></i> MMXXVI</span>
+      </div>
     </header>
     <div class="gate-copy">
       <div class="eyebrow"><span class="eyebrow-line"></span>A PRIVATE PLACE FOR TIME</div>
@@ -118,6 +124,10 @@
         </button>
         <button class="icon-btn" id="settingsBtn" type="button" aria-label="设置" title="设置 · 安全与存储">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h8M16.5 7H20M4 17h3.5M12 17h8"/><circle cx="14" cy="7" r="2.1"/><circle cx="9.6" cy="17" r="2.1"/></svg>
+        </button>
+        <button class="icon-btn music-toggle" id="musicBtn" type="button" aria-label="开启场景音乐" aria-pressed="false" title="场景音乐 · 已关闭（点击开启）">
+          <svg class="music-note" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 17.4V5.4l10.4-2.1v12"/><circle cx="6.4" cy="17.4" r="2.6"/><circle cx="16.8" cy="15.3" r="2.6"/></svg>
+          <span class="music-bars" aria-hidden="true"><i></i><i></i><i></i></span>
         </button>
         <button class="icon-btn" id="themeToggle" type="button" aria-label="切换到晨雾主题" title="切换昼夜主题">
           <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2.3M12 19.7V22M4.9 4.9l1.7 1.7M17.4 17.4l1.7 1.7M2 12h2.3M19.7 12H22M4.9 19.1l1.7-1.7M17.4 6.6l1.7-1.7"/></svg>
@@ -314,6 +324,19 @@
     </main>
   </div>
 
+  <!-- V5 · 场景音乐：点开关后短暂浮出的音量 HUD -->
+  <div class="music-hud" id="musicHud" hidden role="group" aria-label="场景音乐">
+    <div class="music-hud-row">
+      <span class="music-hud-state" id="musicHudState" role="status" aria-live="polite">场景音乐 · 已关闭</span>
+      <span class="music-hud-scene" id="musicHudScene">门厅 · 夜航</span>
+    </div>
+    <div class="music-hud-row music-hud-vol">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.4L12 5.6v12.8l-4.6-3.9H4z"/><path d="M15.6 9.2a4 4 0 0 1 0 5.6M18.2 6.8a7.4 7.4 0 0 1 0 10.4"/></svg>
+      <input class="music-range" id="musicVol" type="range" min="0" max="100" step="1" value="60" aria-label="场景音乐音量">
+      <span class="music-vol-val" id="musicVolVal">60</span>
+    </div>
+  </div>
+
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
   <div class="idle-warn" id="idleWarn" hidden role="alert">
     <span class="idle-warn-text" id="idleWarnText">闲置太久，密文库将在 30 秒后自动上锁。</span>
@@ -491,6 +514,24 @@
       </section>
 
       <section class="settings-section">
+        <h3>场景音乐</h3>
+        <p class="settings-note">由浏览器实时合成的氛围配乐：钢琴泛音、暖色铺底与一点空气声，不下载任何音频文件。切到年表、显影某一天或打开工作台时，它会换一种语气；晨雾与夜航也各有一组调式。切到后台标签页会自动安静下来，回来后接着放。</p>
+        <div class="settings-row">
+          <span class="settings-row-label">场景音乐</span>
+          <label class="music-switch"><input type="checkbox" id="setMusicOn" aria-label="开启或关闭场景音乐"><span class="music-switch-track" aria-hidden="true"></span><span class="music-switch-text" id="setMusicOnText">已关闭</span></label>
+        </div>
+        <div class="settings-row">
+          <span class="settings-row-label">音量</span>
+          <span class="music-set-vol"><input class="music-range" id="setMusicVol" type="range" min="0" max="100" step="1" value="60" aria-label="场景音乐音量"><span class="music-vol-val" id="setMusicVolVal">60</span></span>
+        </div>
+        <div class="settings-row">
+          <span class="settings-row-label">跟随页面与主题变化</span>
+          <label class="music-switch"><input type="checkbox" id="setMusicFollow" checked aria-label="场景音乐跟随页面与主题变化"><span class="music-switch-track" aria-hidden="true"></span></label>
+        </div>
+        <p class="settings-note" id="setMusicNow">此刻 · 门厅 · 夜航</p>
+      </section>
+
+      <section class="settings-section">
         <h3>修改主口令</h3>
         <p class="settings-note">会重新生成资料库密钥（VK）并重新加密全部记忆与照片，同时显示一把新的恢复密钥。旧主口令、旧恢复密钥与旧密文快照都无法再解开新数据。</p>
         <form id="setPassForm" class="settings-form" autocomplete="off" novalidate>
@@ -545,6 +586,7 @@
   <script defer src="assets/js/lightbox-touch.js?v=20261227i"></script>
   <script defer src="assets/js/card.js?v=20261227i"></script>
   <script defer src="assets/js/studio.js?v=20261227i"></script>
-  <script defer src="assets/js/app.js?v=20261227i"></script>
+  <script defer src="assets/js/music.js?v=20261228b"></script>
+  <script defer src="assets/js/app.js?v=20261228b"></script>
 </body>
 </html>

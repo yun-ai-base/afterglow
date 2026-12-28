@@ -348,9 +348,19 @@
 
   /* ---------- 主题 ---------- */
 
+  /* 场景音乐：跟随当前视图切换语气（music.js 未加载时静默跳过） */
+  function syncMusicScene(name) {
+    if (window.AfterglowMusic) {
+      try { window.AfterglowMusic.setScene(name); } catch (err) {}
+    }
+  }
+
   function applyTheme(theme, persist, announce) {
     state.theme = theme;
     el.html.setAttribute('data-theme', theme);
+    if (window.AfterglowMusic) {
+      try { window.AfterglowMusic.setTheme(theme); } catch (err) {}
+    }
     var meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.setAttribute('content', theme === 'night' ? '#071310' : '#eee5d3');
     var nextName = theme === 'night' ? '晨雾' : '夜航';
@@ -1093,6 +1103,7 @@
     state.view = 'lens';
     state.detailId = null;
     el.body.setAttribute('data-view', 'lens');
+    syncMusicScene('lens');
     setActiveNav('lens');
     document.title = '余温 Afterglow · 把某一天留成一束光';
     scrollToTop();
@@ -1107,6 +1118,7 @@
     state.view = 'index';
     state.detailId = null;
     el.body.setAttribute('data-view', 'index');
+    syncMusicScene('index');
     setActiveNav('index');
     document.title = '年表 · 余温 Afterglow';
     if (typeof updateBackupHint === 'function') updateBackupHint();
@@ -1132,6 +1144,7 @@
     state.view = 'studio';
     state.detailId = null;
     el.body.setAttribute('data-view', 'studio');
+    syncMusicScene('studio');
     setActiveNav('');
     document.title = '工作台 · 余温 Afterglow';
     scrollToTop();
@@ -1158,6 +1171,7 @@
     state.view = 'detail';
     state.detailId = m.id;
     el.body.setAttribute('data-view', 'detail');
+    syncMusicScene('detail');
     setActiveNav(state.detailReturn === 'index' ? 'index' : 'lens');
     populateDetail(m);
     document.title = m.title + ' · 余温 Afterglow';
@@ -1952,6 +1966,7 @@
     scrubSettingsSecrets();
     state.unlocked = false;
     state.vaultKey = null;
+    syncMusicScene('gate');
     stopCameraAnimation();
     if (window.AfterglowStudio) window.AfterglowStudio.close({ keepDraft: true });
     closeSearch();

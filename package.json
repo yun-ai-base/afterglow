@@ -1,12 +1,12 @@
 {
   "name": "afterglow-timeline-prototype",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "private": true,
   "type": "module",
   "description": "余温 Afterglow V2 — 本机加密、真实密钥轮换与 GitHub 私密云备份的多图时光记忆站",
   "scripts": {
     "dev": "node server.mjs",
     "start": "node server.mjs",
-    "check": "node --check assets/js/vault.js && node --check assets/js/gallery.js && node --check assets/js/mood.js && node --check assets/js/studio.js && node --check assets/js/app.js && node --check assets/js/focus-trap.js && node --check assets/js/autolock.js && node --check assets/js/draft.js && node --check assets/js/lightbox-touch.js && node --check assets/js/card.js && node --check sw.js"
+    "check": "node --check assets/js/vault.js && node --check assets/js/gallery.js && node --check assets/js/mood.js && node --check assets/js/studio.js && node --check assets/js/music.js && node --check assets/js/app.js && node --check assets/js/focus-trap.js && node --check assets/js/autolock.js && node --check assets/js/draft.js && node --check assets/js/lightbox-touch.js && node --check assets/js/card.js && node --check sw.js"
   }
 }

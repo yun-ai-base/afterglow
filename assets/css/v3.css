@@ -303,14 +303,22 @@ html[data-theme="dawn"] .settings-status[data-tone="ok"] { color: #3f7a55; }
 @keyframes drawerUp { from { transform: translateY(24px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
 
 @media (max-width: 420px) {
-  .topbar { padding: 0 10px; gap: 4px; }
+  .topbar { padding: 0 8px; gap: 2px; }
   .top-actions { gap: 0; }
-  .top-action, .icon-btn { width: 30px; height: 30px; }
-  .top-action svg, .icon-btn svg { width: 16px; height: 16px; }
-  .brand-mark { width: 30px; height: 30px; }
+  .top-action, .icon-btn { width: 28px; height: 28px; }
+  .top-action svg, .icon-btn svg { width: 15px; height: 15px; }
+  .brand { gap: 6px; }
+  .brand-mark { width: 26px; height: 26px; }
   .brand-words { gap: 1px; }
-  .brand-cn { font-size: 17px; letter-spacing: .06em; }
-  .brand-en { font-size: 6px; letter-spacing: .16em; }
+  .brand-cn { font-size: 16px; letter-spacing: .05em; }
+  .brand-en { font-size: 5px; letter-spacing: .12em; }
+  .icon-btn .music-bars { width: 13px; height: 12px; }
+}
+@media (max-width: 340px) {
+  .top-action, .icon-btn { width: 26px; height: 26px; }
+  .top-action svg, .icon-btn svg { width: 14px; height: 14px; }
+  .brand-mark { width: 24px; height: 24px; }
+  .brand-cn { font-size: 15px; }
 }
 
 @media (max-width: 760px) {
@@ -329,4 +337,9 @@ html[data-theme="dawn"] .settings-status[data-tone="ok"] { color: #3f7a55; }
 
 @media (prefers-reduced-motion: reduce) {
   .idle-warn, body.is-studio-preview .studio-preview-col { animation: none; }
+}
+
+/* 顶栏多了场景音乐入口后，中段宽度下「本机已解锁」状态胶囊会撞到居中的主导航：先让位 */
+@media (max-width: 1440px) {
+  .device-chip { display: none; }
 }

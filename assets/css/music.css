@@ -1,0 +1,124 @@
+/* ==========================================================================
+   余温 Afterglow · 场景音乐
+   顶栏 / 门厅开关、音量 HUD、设置面板控件、三根声波柱
+   ========================================================================== */
+
+/* ---------- 声波柱（两个开关共用；播放时由脚本驱动 scaleY） ---------- */
+.music-bars {
+  display: inline-flex; align-items: center; justify-content: center; gap: 2px;
+  width: 15px; height: 14px; flex: none;
+}
+.music-bars i {
+  display: block; width: 2.5px; height: 100%; border-radius: 2px;
+  background: currentColor; transform-origin: 50% 50%; transform: scaleY(.36);
+  transition: transform .1s linear; opacity: .95;
+}
+.music-bars i:nth-child(2) { transform: scaleY(.58); }
+.music-bars i:nth-child(3) { transform: scaleY(.44); }
+
+/* ---------- 顶栏按钮 ---------- */
+.icon-btn .music-bars { display: none; }
+.music-toggle .music-note { display: block; }
+.music-toggle.is-on { color: var(--accent); }
+.music-toggle.is-on .music-note { display: none; }
+.music-toggle.is-on .music-bars { display: inline-flex; }
+.music-toggle.is-on:hover, .music-toggle.is-on:focus-visible { color: var(--accent-strong); }
+
+/* ---------- 门厅：右上角场景音乐开关 ---------- */
+.gate-head-side { display: flex; align-items: center; gap: 18px; }
+.gate-music {
+  display: inline-flex; align-items: center; gap: 8px; height: 32px;
+  padding: 0 13px 0 11px; border: 1px solid var(--line); border-radius: 999px;
+  background: color-mix(in srgb, var(--bg) 35%, transparent); color: var(--text-2);
+  font-size: 10px; font-weight: 600; letter-spacing: .16em; line-height: 1; white-space: nowrap;
+  transition: color .25s, border-color .25s, background .25s;
+}
+.gate-music:hover { color: var(--text); border-color: var(--line-strong); background: var(--glass); }
+.gate-music .music-bars { width: 13px; height: 12px; }
+.gate-music.is-on {
+  color: var(--accent); border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  background: var(--accent-soft);
+}
+.gate-music.is-on:hover { color: var(--accent-strong); border-color: var(--accent); }
+
+/* ---------- 音量 HUD：点开关后短暂浮现，可拖音量 ---------- */
+.music-hud {
+  position: fixed; z-index: 205; top: 68px; right: clamp(12px, 3vw, 40px);
+  width: min(276px, calc(100vw - 24px));
+  padding: 11px 13px 12px; border: 1px solid var(--line-strong); border-radius: 16px;
+  background: var(--glass-strong); color: var(--text);
+  -webkit-backdrop-filter: blur(18px) saturate(120%); backdrop-filter: blur(18px) saturate(120%);
+  box-shadow: 0 22px 48px -22px rgba(0, 0, 0, .55), 0 6px 16px rgba(0, 0, 0, .16);
+  animation: musicHudIn .22s var(--ease);
+}
+html[data-theme="dawn"] .music-hud { box-shadow: 0 22px 46px -22px rgba(75, 49, 25, .38), 0 6px 16px rgba(75, 49, 25, .1); }
+@keyframes musicHudIn { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: translateY(0); } }
+.music-hud-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.music-hud-state { font-size: 11.5px; letter-spacing: .04em; color: var(--text); }
+.music-hud-state::before {
+  content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 7px;
+  border-radius: 50%; background: var(--faint); vertical-align: 1px;
+}
+.music-hud-state.is-on::before { background: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.music-hud-scene { font-size: 10px; letter-spacing: .05em; color: var(--muted); white-space: nowrap; }
+/* 门厅：右上角就是解锁卡，音量条改到卡片下方居中，不挡内容 */
+body.is-locked .music-hud { top: auto; bottom: 48px; left: 0; right: 0; margin: 0 auto; }
+.music-hud-vol { margin-top: 9px; }
+.music-hud-vol svg {
+  width: 15px; height: 15px; flex: none; fill: none; stroke: var(--muted);
+  stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round;
+}
+.music-hud-vol .music-range { flex: 1; min-width: 0; }
+.music-vol-val { flex: none; width: 22px; text-align: right; font-size: 10px; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+/* ---------- 音量滑杆 ---------- */
+.music-range { -webkit-appearance: none; appearance: none; height: 18px; margin: 0; background: transparent; cursor: pointer; }
+.music-range::-webkit-slider-runnable-track {
+  height: 4px; border-radius: 999px;
+  background: linear-gradient(to right, var(--accent) var(--fill, 60%), var(--line-strong) var(--fill, 60%));
+}
+.music-range::-webkit-slider-thumb {
+  -webkit-appearance: none; appearance: none; width: 14px; height: 14px; margin-top: -5px;
+  border: 0; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft);
+}
+.music-range::-moz-range-track { height: 4px; border-radius: 999px; background: var(--line-strong); }
+.music-range::-moz-range-progress { height: 4px; border-radius: 999px; background: var(--accent); }
+.music-range::-moz-range-thumb { width: 14px; height: 14px; border: 0; border-radius: 50%; background: var(--accent); }
+.music-range:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 999px; }
+
+/* ---------- 设置面板：场景音乐 ---------- */
+.settings-row-label { color: var(--text-2); font-size: 12px; line-height: 1.6; }
+.music-switch { display: inline-flex; align-items: center; gap: 9px; cursor: pointer; position: relative; }
+.music-switch input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.music-switch-track {
+  position: relative; flex: none; width: 38px; height: 22px;
+  border: 1px solid var(--line-strong); border-radius: 999px; background: transparent;
+  transition: background .25s, border-color .25s;
+}
+.music-switch-track::after {
+  content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px;
+  border-radius: 50%; background: var(--muted);
+  transition: transform .25s var(--ease), background .25s;
+}
+.music-switch input:checked + .music-switch-track { border-color: var(--accent); background: var(--accent-soft); }
+.music-switch input:checked + .music-switch-track::after { transform: translateX(16px); background: var(--accent); }
+.music-switch input:focus-visible + .music-switch-track { outline: 2px solid var(--accent); outline-offset: 3px; }
+.music-switch-text { min-width: 3.2em; color: var(--muted); font-size: 11px; line-height: 1; }
+.music-set-vol { display: inline-flex; align-items: center; gap: 10px; flex: 0 1 190px; min-width: 0; }
+.music-set-vol .music-range { flex: 1; min-width: 0; }
+
+/* ---------- 响应式 ---------- */
+@media (max-width: 760px) {
+  .music-hud { top: 56px; right: 12px; width: min(262px, calc(100vw - 24px)); }
+  body.is-locked .music-hud { top: 54px; bottom: auto; left: auto; right: 10px; margin: 0; }
+  .gate-head-side { gap: 10px; }
+  .gate-music { height: 30px; padding: 0 11px 0 9px; font-size: 9.5px; letter-spacing: .12em; }
+}
+@media (max-width: 420px) {
+  .gate-music { height: 28px; padding: 0 10px 0 8px; }
+  .gate-music > span:last-child { letter-spacing: .08em; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .music-hud { animation: none; }
+  .music-bars i { transition: none; }
+}
