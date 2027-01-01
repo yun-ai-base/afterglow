@@ -2654,6 +2654,16 @@
       var baselineSha = remoteShaNow ? (hadBaseline || remoteShaNow) : null;
       var conflictNow = !!(remoteShaNow && hadBaseline && remoteShaNow !== hadBaseline);
       if (!same && remoteShaNow && (state.vaultConfig || state.unlocked)) conflictNow = true;
+      /* manifest 的 sha 变了、但内容摘要与本机上次同步时一致 → 只是清单被重写过（比如对方重复上传了同一份内容），不算冲突 */
+      if (conflictNow && same && previous.contentDigest) {
+        try {
+          var mfNow = await cloudRemoteManifest(token, remoteShaNow);
+          if (mfNow.manifest && mfNow.manifest.digest && mfNow.manifest.digest === previous.contentDigest) {
+            conflictNow = false;
+            baselineSha = remoteShaNow;
+          }
+        } catch (mfErr) {}
+      }
       state.cloud = {
         token: token,
         login: (repo.owner && repo.owner.login) || CLOUD_OWNER,
@@ -2662,7 +2672,8 @@
         lastCommitSha: same ? previous.lastCommitSha || null : null,
         lastCount: same ? previous.lastCount || 0 : 0,
         remotePresent: !!remoteFile,
-        remoteSha: baselineSha
+        remoteSha: baselineSha,
+        contentDigest: same ? (previous.contentDigest || null) : null
       };
       await AfterglowVault.putSetting('github_sync', state.cloud);
       el.cloudToken.value = '';
@@ -2716,6 +2727,47 @@
     return out;
   }
 
+  async function cloudSha256Hex(bytes) {
+    var hash = await window.crypto.subtle.digest('SHA-256', bytes);
+    var arr = new Uint8Array(hash), out = '';
+    for (var i = 0; i < arr.length; i++) out += arr[i].toString(16).padStart(2, '0');
+    return out;
+  }
+
+  /* 内容摘要：只由「每条密文记录的文件路径 + 内容 blob sha」和 config 决定，与导出时间无关。
+     两边摘要相同 = 两边的密文库内容完全一致（用来判断「已是最新」/「云端是否真的变过」）。 */
+  async function cloudContentDigest(records, config) {
+    var lines = records.slice().sort(function (a, b) { return a.path < b.path ? -1 : (a.path > b.path ? 1 : 0); })
+      .map(function (r) { return r.path + ':' + r.sha + '\n'; });
+    var configHash = 'none';
+    try { configHash = await cloudSha256Hex(cloudEncoder.encode(JSON.stringify(config || null))); } catch (err) {}
+    return cloudSha256Hex(cloudEncoder.encode(lines.join('') + 'config:' + configHash + '\n'));
+  }
+
+  /* 读远端 vault.json（manifest）：返回 { sha, manifest }；manifest 只在是 v2 index 格式时给出。
+     已知 sha 时不再重复查 Contents API；manifest 超过 1MB 时 Contents 的 content 为空，所以直接按 sha 读 git/blob。 */
+  async function cloudRemoteManifest(token, knownSha) {
+    var sha = knownSha || null;
+    if (!sha) {
+      var meta = await cloudRemoteMeta(token);
+      sha = meta && meta.sha ? meta.sha : null;
+    }
+    if (!sha) return { sha: null, manifest: null };
+    try {
+      var blob = await ghApi('/repos/' + CLOUD_OWNER + '/' + CLOUD_REPO + '/git/blobs/' + sha, { method: 'GET' }, token);
+      var text = blob && blob.content ? cloudDecodeBase64Utf8(blob.content) : '';
+      var parsed = text ? JSON.parse(text) : null;
+      if (parsed && parsed.format === 'afterglow-vault-index' && parsed.version === 2) return { sha: sha, manifest: parsed };
+    } catch (err) {}
+    return { sha: sha, manifest: null };
+  }
+
+  /* 立即 / 自动加密备份：
+     1) 先算本机内容摘要，并读远端 manifest 的摘要——相同就是「已是最新」，不发任何写请求、不生成新提交；
+     2) 不同时判断云端自上次同步以来是否真的变过（优先按内容摘要，旧快照退回 manifest sha）；
+        变过（或本机没有基线）→ 视为冲突，停下来让用户选恢复 / 覆盖；
+     3) 云端没变 → 逐条记录按 blob sha 比对做增量上传（相同的不传，远端多出来的记录删除）；
+     4) 强制更新 main 之前再读一次 HEAD，若期间被别的设备推进则放弃（不静默覆盖）。 */
   async function backupCloudNow(auto, force) {
     if (!cloudTokenPresent()) { if (!auto) cloudSetStatus('先连接私密仓才能备份。', 'err'); return false; }
     if (state.cloudBusy) {
@@ -2726,32 +2778,68 @@
     if (!state.vaultKey || !state.unlocked) { if (!auto) cloudSetStatus('先解锁这台设备的密文库，才能备份。', 'err'); return false; }
     var token = state.cloud.token;
     setCloudBusy(true);
-    cloudSetStatus('正在把这台设备的密文库快照加密上传…');
+    cloudSetStatus('正在比对这台设备与云端的密文库…');
     try {
-      /* 覆盖前先比对远端 manifest：如果远端在我们上次同步之后被另一台设备改过，就不自动覆盖。 */
-      if (!force && state.cloudConflict) {
-        cloudSetStatus('云端有另一台设备的更新，本机没有覆盖。请选择「从云端恢复」或「用本机覆盖云端」。', 'err');
-        return false;
-      }
-      if (!force && state.cloud.remoteSha) {
-        var remoteMeta = await cloudRemoteMeta(token);
-        if (remoteMeta && remoteMeta.sha && remoteMeta.sha !== state.cloud.remoteSha) {
-          setCloudConflict(true);
-          cloudSetStatus('云端已有比上次同步更新的版本（可能来自另一台设备），这次没有覆盖。请选择从云端恢复，或用本机覆盖云端。', 'err');
-          return false;
-        }
-      } else if (!force && !state.cloud.remoteSha && state.cloud.remotePresent) {
-        /* 没有同步基线（旧连接记录 / 恢复时没读到 sha）：先看远端是否已有快照，有就交给用户决定 */
-        var remoteMetaNull = await cloudRemoteMeta(token);
-        if (remoteMetaNull && remoteMetaNull.sha) {
-          setCloudConflict(true);
-          cloudSetStatus('远端已有密文快照，但本机没有与它同步过的记录。为避免覆盖另一台设备的修改，这次没有上传；请选择从云端恢复，或用本机覆盖云端。', 'err');
-          return false;
-        }
-      }
       var snap = await AfterglowVault.exportRawState();
       var limitBytes = cloudEncoder.encode(JSON.stringify(snap));
       if (limitBytes.length > 72 * 1024 * 1024) throw new Error('密文库快照超过 72 MB，这次没有上传。');
+
+      /* 本机每条密文记录：编码一次、算出 git blob sha（后面摘要与逐文件比对共用） */
+      var records = [];
+      for (var ei = 0; ei < snap.entries.length; ei++) {
+        var eBytes = cloudEncoder.encode(JSON.stringify(snap.entries[ei]));
+        records.push({ path: 'records/e_' + snap.entries[ei].id + '.json', bytes: eBytes, sha: await cloudGitBlobSha(eBytes) });
+      }
+      for (var bi = 0; bi < snap.blobs.length; bi++) {
+        var bBytes = cloudEncoder.encode(JSON.stringify(snap.blobs[bi]));
+        records.push({ path: 'records/b_' + snap.blobs[bi].id + '.json', bytes: bBytes, sha: await cloudGitBlobSha(bBytes) });
+      }
+      var localDigest = await cloudContentDigest(records, snap.config);
+
+      /* 远端当前 manifest 与内容摘要 */
+      var remote = await cloudRemoteManifest(token);
+      var remoteDigest = remote.manifest && typeof remote.manifest.digest === 'string' ? remote.manifest.digest : null;
+      var baseDigest = state.cloud.contentDigest || null;
+      var baseSha = state.cloud.remoteSha || null;
+      var hasBaseline = !!(baseDigest || baseSha);
+
+      /* 1) 云端内容与本机完全一致 → 已是最新：不写任何东西，顺手把基线校准到云端（也能清掉误报的冲突标记） */
+      if (remote.sha && remoteDigest && remoteDigest === localDigest) {
+        state.cloud.remoteSha = remote.sha;
+        state.cloud.contentDigest = localDigest;
+        state.cloud.remotePresent = true;
+        state.cloud.lastSyncAt = (remote.manifest && remote.manifest.exportedAt) || state.cloud.lastSyncAt || new Date().toISOString();
+        state.cloud.lastCount = snap.entries.length;
+        state.cloud.lastBlobCount = snap.blobs.length;
+        state.cloudConflict = false;
+        try { await AfterglowVault.putSetting('github_sync', state.cloud); } catch (putErr) {}
+        updateCloudUI();
+        cloudSetStatus('云端已是最新：内容与这台设备的密文库一致，没有重复上传，也没有生成新提交。', 'ok');
+        if (!auto) showToast('云端已是最新，无需重复备份', 1900);
+        return true;
+      }
+
+      /* 2) 覆盖前先判断能不能覆盖 */
+      if (!force) {
+        if (state.cloudConflict) {
+          cloudSetStatus('云端有一份这台设备没见过的内容。这次没有上传；请选择「从云端恢复」或「用本机覆盖云端」。', 'err');
+          return false;
+        }
+        if (remote.sha) {
+          /* 云端自上次同步以来是否变过：优先按内容摘要判断；旧快照（没有 digest）退回 manifest sha */
+          var remoteIsMine = remoteDigest && baseDigest ? (remoteDigest === baseDigest) : (!!baseSha && remote.sha === baseSha);
+          if (!hasBaseline || !remoteIsMine) {
+            setCloudConflict(true);
+            var detail = remote.manifest && remote.manifest.entries
+              ? ('云端现有 ' + remote.manifest.entries.length + ' 段记忆，本机有 ' + snap.entries.length + ' 段。')
+              : '';
+            cloudSetStatus((hasBaseline
+              ? '云端内容与上次同步时不一样了（可能来自另一台设备）。'
+              : '云端已有密文快照，但本机没有与它同步过的记录。') + detail + '为避免覆盖，这次没有上传；请选择「从云端恢复」或「用本机覆盖云端」。', 'err');
+            return false;
+          }
+        }
+      }
       var repoBase = '/repos/' + CLOUD_OWNER + '/' + CLOUD_REPO;
       var postJson = function (path, body) { return ghApi(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }, token); };
       var headRef = await ghApi(repoBase + '/git/ref/heads/' + CLOUD_BRANCH, { method: 'GET' }, token);
@@ -2761,31 +2849,33 @@
       var baseTree = headCommit && headCommit.tree && headCommit.tree.sha;
       if (!baseTree) throw new Error('没能读取私密仓的树。');
       var treeData = await ghApi(repoBase + '/git/trees/' + baseTree + '?recursive=1', { method: 'GET' }, token);
-      var remoteSha = {};
-      (treeData.tree || []).forEach(function (x) { if (x.type === 'blob') remoteSha[x.path] = x.sha; });
+      var remoteMap = {};
+      (treeData.tree || []).forEach(function (x) { if (x.type === 'blob') remoteMap[x.path] = x.sha; });
       var changes = [];
       var newPaths = {};
-      var uploadedCount = 0;
-      async function addRecordFile(text, path) {
-        newPaths[path] = true;
-        var recBytes = cloudEncoder.encode(text);
-        var recSha = await cloudGitBlobSha(recBytes);
-        if (remoteSha[path] === recSha) return;
-        var rb = await postJson(repoBase + '/git/blobs', { content: cloudBase64FromBytes(recBytes), encoding: 'base64' });
-        changes.push({ path: path, mode: '100644', type: 'blob', sha: rb.sha });
-        uploadedCount++;
+      var stats = { added: 0, updated: 0, removed: 0, unchanged: 0 };
+      for (var ri = 0; ri < records.length; ri++) {
+        var rec = records[ri];
+        newPaths[rec.path] = true;
+        if (remoteMap[rec.path] === rec.sha) { stats.unchanged++; continue; }
+        var rb = await postJson(repoBase + '/git/blobs', { content: cloudBase64FromBytes(rec.bytes), encoding: 'base64' });
+        changes.push({ path: rec.path, mode: '100644', type: 'blob', sha: rb.sha });
+        if (remoteMap[rec.path]) stats.updated++; else stats.added++;
       }
-      for (var ei = 0; ei < snap.entries.length; ei++) await addRecordFile(JSON.stringify(snap.entries[ei]), 'records/e_' + snap.entries[ei].id + '.json');
-      for (var bi = 0; bi < snap.blobs.length; bi++) await addRecordFile(JSON.stringify(snap.blobs[bi]), 'records/b_' + snap.blobs[bi].id + '.json');
-      var manifest = { format: 'afterglow-vault-index', version: 2, exportedAt: new Date().toISOString(), config: snap.config, entries: snap.entries.map(function (e) { return e.id; }), blobs: snap.blobs.map(function (b) { return b.id; }) };
+      Object.keys(remoteMap).forEach(function (path) {
+        if (path.indexOf('records/') === 0 && !newPaths[path]) {
+          changes.push({ path: path, mode: '100644', type: 'blob', sha: null });
+          stats.removed++;
+        }
+      });
+
+      var snapNow = new Date().toISOString();
+      var manifest = { format: 'afterglow-vault-index', version: 2, exportedAt: snapNow, digest: localDigest, config: snap.config, entries: snap.entries.map(function (e) { return e.id; }), blobs: snap.blobs.map(function (b) { return b.id; }) };
       var manifestBytes = cloudEncoder.encode(JSON.stringify(manifest));
       var mblob = await postJson(repoBase + '/git/blobs', { content: cloudBase64FromBytes(manifestBytes), encoding: 'base64' });
       changes.push({ path: CLOUD_FILE, mode: '100644', type: 'blob', sha: mblob.sha });
-      Object.keys(remoteSha).forEach(function (path) {
-        if (path.indexOf('records/') === 0 && !newPaths[path]) changes.push({ path: path, mode: '100644', type: 'blob', sha: null });
-      });
+
       var tree = await postJson(repoBase + '/git/trees', { base_tree: baseTree, tree: changes });
-      var snapNow = manifest.exportedAt;
       var rootCommit = await postJson(repoBase + '/git/commits', {
         message: 'vault: encrypted snapshot ' + snapNow,
         tree: tree.sha,
@@ -2793,6 +2883,16 @@
         author: { name: 'Afterglow', email: 'afterglow@local', date: snapNow },
         committer: { name: 'Afterglow', email: 'afterglow@local', date: snapNow }
       });
+
+      /* 覆盖之前再看一眼 main：准备快照期间若被另一台设备推进，就放弃，避免这次 force 更新把它悄悄抹掉 */
+      var recheck = await ghApi(repoBase + '/git/ref/heads/' + CLOUD_BRANCH, { method: 'GET' }, token);
+      var headNow = recheck && recheck.object && recheck.object.sha;
+      if (headNow && headNow !== headSha) {
+        var raceErr = new Error('main moved during backup');
+        raceErr.status = 409;
+        throw raceErr;
+      }
+
       await ghApi(repoBase + '/git/refs/heads/' + CLOUD_BRANCH, {
         method: 'PATCH', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ sha: rootCommit.sha, force: true })
@@ -2801,6 +2901,7 @@
       state.cloud.lastCommitSha = rootCommit.sha;
       state.cloud.remotePresent = true;
       state.cloud.remoteSha = mblob.sha;
+      state.cloud.contentDigest = localDigest;
       state.cloud.lastCount = snap.entries.length;
       state.cloud.lastBlobCount = snap.blobs.length;
       await AfterglowVault.putSetting('github_sync', state.cloud);
@@ -2808,11 +2909,16 @@
       state.cloudConflict = false;
       if (cloudRetryTimer) { window.clearTimeout(cloudRetryTimer); cloudRetryTimer = null; }
       updateCloudUI();
-      cloudSetStatus('已增量加密上传 · ' + snap.entries.length + ' 段记忆，' + snap.blobs.length + ' 个密文图片块 · 本次新写 ' + uploadedCount + ' 个记录文件。', 'ok');
+      var wrote = stats.added + stats.updated;
+      var changeText = wrote === 0 && stats.removed === 0
+        ? ('内容记录没有变化（未变化 ' + stats.unchanged + ' 条），只更新了清单与内容摘要。')
+        : ('本次写入 ' + wrote + ' 条记录（新增 ' + stats.added + ' · 更新 ' + stats.updated + ' · 删除 ' + stats.removed + ' · 未变化 ' + stats.unchanged + '）。');
+      cloudSetStatus('已增量加密上传 · ' + snap.entries.length + ' 段记忆，' + snap.blobs.length + ' 个密文图片块 · ' + changeText, 'ok');
       if (auto) { if (state.unlocked) showToast('已加密备份到 GitHub 私密仓', 1800); }
       else showToast('已加密上传私密仓', 1800);
       return true;
     } catch (err) {
+      if (err && err.status === 409) setCloudConflict(true);
       cloudSetStatus(cloudErrorMessage(err), 'err');
       var willRetry = !!(auto && err && err.code === 'CLOUD_NETWORK' && !cloudRetryUsed);
       if (auto) { if (state.unlocked) showToast(willRetry ? '云端备份网络中断 · 5 秒后自动重试一次' : '云端备份失败：' + cloudErrorMessage(err), 3200); }
@@ -2898,9 +3004,10 @@
       state.cloud.lastCount = counts.entries;
       state.cloudConflict = false;
       try {
-        var restoredMeta = await cloudRemoteMeta(state.cloud.token);
+        var restoredMeta = await cloudRemoteManifest(state.cloud.token);
         state.cloud.remoteSha = restoredMeta && restoredMeta.sha ? restoredMeta.sha : null;
-      } catch (metaErr) { state.cloud.remoteSha = null; }
+        state.cloud.contentDigest = restoredMeta && restoredMeta.manifest && typeof restoredMeta.manifest.digest === 'string' ? restoredMeta.manifest.digest : null;
+      } catch (metaErr) { state.cloud.remoteSha = null; state.cloud.contentDigest = null; }
       await AfterglowVault.putSetting('github_sync', state.cloud);
       try { sessionStorage.setItem('afterglow-cloud-flash', '已从 GitHub 私密仓恢复 ' + counts.entries + ' 段记忆 · 用主口令解锁'); } catch (flashErr) {}
       closeCloudModal();
