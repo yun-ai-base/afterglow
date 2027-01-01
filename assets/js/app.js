@@ -90,8 +90,12 @@
     memories.forEach(function (m) { memoriesById[m.id] = m; });
 
     DOMAIN_START = BASE_DOMAIN_START;
+    DOMAIN_END = TODAY;
     if (memories.length) {
       DOMAIN_START = Math.min(DOMAIN_START, memories[0].ms - 180 * DAY);
+      /* 若收下了未来日期的日子（不是时间胶囊），让时间镜头也能滑到它，而不是把它留在域外看不见 */
+      var latestMs = memories[memories.length - 1].ms;
+      if (latestMs > TODAY) DOMAIN_END = latestMs + 5 * DAY;
     }
 
     var tparts = parts(TODAY);
@@ -749,7 +753,7 @@
     return [
       '<span class="preview-tape" aria-hidden="true"></span>',
       '<span class="preview-media">',
-      '<img src="' + thumbOf(m) + '" alt="" width="760" height="570" decoding="async">',
+      '<img src="' + esc(thumbOf(m)) + '" alt="" width="760" height="570" decoding="async">',
       '<span class="preview-badge">' + esc(m.chapter) + '</span>',
       '<span class="preview-num">' + pad2(m.order) + ' <span aria-hidden="true">/</span> ' + pad2(memories.length) + '</span>',
       '</span>',
@@ -1306,8 +1310,8 @@
       if (m.photos && m.photos.length) {
         m.photos.slice(0, 6).forEach(function (ph) { if (ph.src) imgs += '<img src="' + esc(ph.src) + '" alt="' + esc(ph.caption || m.title) + '">'; });
       } else if (m.image) {
-        imgs += '<img src="' + imageOf(m) + '" alt="">';
-        if (m.secondImage) imgs += '<img src="' + secondImageOf(m) + '" alt="">';
+        imgs += '<img src="' + esc(imageOf(m)) + '" alt="">';
+        if (m.secondImage) imgs += '<img src="' + esc(secondImageOf(m)) + '" alt="">';
       }
       if (imgs) html += '<div class="book-page-photos">' + imgs + '</div>';
       html += '</article>';
@@ -1457,12 +1461,12 @@
     }
     copy += '<div class="detail-foot">';
     if (m.tags && m.tags.length) copy += '<div class="detail-tags">' + m.tags.map(function (t) { return '<span class="detail-tag"># ' + esc(t) + '</span>'; }).join('') + '</div>';
-    if (m.palette && m.palette.length) copy += '<div class="detail-palette" aria-label="那天的颜色"><span class="palette-label">那天的颜色</span>' + m.palette.map(function (c) { return '<span class="swatch" style="--c:' + c + '"></span>'; }).join('') + '</div>';
+    if (m.palette && m.palette.length) copy += '<div class="detail-palette" aria-label="那天的颜色"><span class="palette-label">那天的颜色</span>' + m.palette.map(function (c) { return '<span class="swatch" style="--c:' + esc(c) + '"></span>'; }).join('') + '</div>';
     copy += '</div>';
     copy += '<div class="v2-detail-actions"><span class="v2-owned-chip"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="10" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>本机密文库 · 由你收下</span><div class="v2-detail-buttons"><button class="v2-ghost-btn" type="button" data-action="card-memory">保存纪念卡</button><button class="v2-ghost-btn" type="button" data-action="print-memory">打印 / 存 PDF</button><button class="v2-edit-btn" type="button" data-action="edit-memory">编辑这一天</button><button class="v2-delete-btn" type="button" data-action="delete-memory">移入回收站</button></div></div>';
     copy += '<nav class="detail-nav" aria-label="相邻记忆">';
-    copy += '<button class="detail-neighbor prev" type="button" data-neighbor="' + (prev ? prev.id : '') + '"' + (prev ? '' : ' disabled') + '><span>← 上一段</span><strong>' + (prev ? esc(prev.title) : '已经是起点') + '</strong></button>';
-    copy += '<button class="detail-neighbor next" type="button" data-neighbor="' + (next ? next.id : '') + '"' + (next ? '' : ' disabled') + '><span>下一段 →</span><strong>' + (next ? esc(next.title) : '最近的记忆') + '</strong></button>';
+    copy += '<button class="detail-neighbor prev" type="button" data-neighbor="' + (prev ? esc(prev.id) : '') + '"' + (prev ? '' : ' disabled') + '><span>← 上一段</span><strong>' + (prev ? esc(prev.title) : '已经是起点') + '</strong></button>';
+    copy += '<button class="detail-neighbor next" type="button" data-neighbor="' + (next ? esc(next.id) : '') + '"' + (next ? '' : ' disabled') + '><span>下一段 →</span><strong>' + (next ? esc(next.title) : '最近的记忆') + '</strong></button>';
     copy += '</nav>';
     copy += '<p class="detail-endnote">AFTERGLOW · PRIVATE TIME ARCHIVE</p>';
     el.detailCopy.innerHTML = copy;
@@ -1482,12 +1486,12 @@
 
     var gallery = '';
     gallery += '<figure class="photo-main">';
-    gallery += '<img src="' + imageOf(m) + '" alt="' + esc(m.title + '：' + m.photoCaption) + '" width="1600" height="1200" fetchpriority="high">';
+    gallery += '<img src="' + esc(imageOf(m)) + '" alt="' + esc(m.title + '：' + m.photoCaption) + '" width="1600" height="1200" fetchpriority="high">';
     gallery += '<figcaption class="photo-caption"><span class="photo-caption-text"><span class="photo-caption-kicker">' + esc(m.photoMeta) + '</span><span class="photo-caption-title">' + esc(m.photoCaption) + '</span></span><span class="photo-count">01 <em>/</em> ' + pad2(totalPhotos) + '</span></figcaption>';
     gallery += '</figure>';
     if (m.secondImage) {
       gallery += '<figure class="photo-second">';
-      gallery += '<img src="' + secondImageOf(m) + '" alt="' + esc(m.secondCaption) + '" width="1000" height="1200" loading="lazy">';
+      gallery += '<img src="' + esc(secondImageOf(m)) + '" alt="' + esc(m.secondCaption) + '" width="1000" height="1200" loading="lazy">';
       gallery += '<figcaption><span class="second-meta">' + esc(m.secondMeta) + '</span><span class="second-title">' + esc(m.secondCaption) + '</span></figcaption>';
       gallery += '</figure>';
     }
@@ -1507,11 +1511,11 @@
     copy += m.notes.map(function (n) { return '<li><time class="note-time">' + esc(n.time) + '</time><span class="note-text">' + esc(n.text) + '</span></li>'; }).join('');
     copy += '</ol></section>';
     copy += '<div class="detail-foot"><div class="detail-tags">' + m.tags.map(function (t) { return '<span class="detail-tag"># ' + esc(t) + '</span>'; }).join('') + '</div>';
-    copy += '<div class="detail-palette" aria-label="那天的颜色"><span class="palette-label">那天的颜色</span>' + m.palette.map(function (c) { return '<span class="swatch" style="--c:' + c + '"></span>'; }).join('') + '</div></div>';
+    copy += '<div class="detail-palette" aria-label="那天的颜色"><span class="palette-label">那天的颜色</span>' + m.palette.map(function (c) { return '<span class="swatch" style="--c:' + esc(c) + '"></span>'; }).join('') + '</div></div>';
     copy += '<div class="v2-detail-actions"><div class="v2-detail-buttons"><button class="v2-ghost-btn" type="button" data-action="card-memory">保存纪念卡</button><button class="v2-ghost-btn" type="button" data-action="print-memory">打印 / 存 PDF</button></div></div>';
     copy += '<nav class="detail-nav" aria-label="相邻记忆">';
-    copy += '<button class="detail-neighbor prev" type="button" data-neighbor="' + (prev ? prev.id : '') + '"' + (prev ? '' : ' disabled') + '><span>← 上一段</span><strong>' + (prev ? esc(prev.title) : '已经是起点') + '</strong></button>';
-    copy += '<button class="detail-neighbor next" type="button" data-neighbor="' + (next ? next.id : '') + '"' + (next ? '' : ' disabled') + '><span>下一段 →</span><strong>' + (next ? esc(next.title) : '最近的记忆') + '</strong></button>';
+    copy += '<button class="detail-neighbor prev" type="button" data-neighbor="' + (prev ? esc(prev.id) : '') + '"' + (prev ? '' : ' disabled') + '><span>← 上一段</span><strong>' + (prev ? esc(prev.title) : '已经是起点') + '</strong></button>';
+    copy += '<button class="detail-neighbor next" type="button" data-neighbor="' + (next ? esc(next.id) : '') + '"' + (next ? '' : ' disabled') + '><span>下一段 →</span><strong>' + (next ? esc(next.title) : '最近的记忆') + '</strong></button>';
     copy += '</nav>';
     copy += '<p class="detail-endnote">AFTERGLOW · PRIVATE TIME ARCHIVE</p>';
     el.detailCopy.innerHTML = copy;
@@ -1582,9 +1586,9 @@
           html += '<div class="index-month-sep" aria-hidden="true"><span>' + MONTHS_CN[mp.m - 1] + ' · ' + MONTHS_EN[mp.m - 1] + '</span></div>';
           lastMonth = mp.m;
         }
-        html += '<button class="index-row" type="button" data-index-mem="' + m.id + '" aria-label="显影：' + esc(m.date.replace(/-/g, '.')) + ' ' + esc(m.title) + '">';
+        html += '<button class="index-row" type="button" data-index-mem="' + esc(m.id) + '" aria-label="显影：' + esc(m.date.replace(/-/g, '.')) + ' ' + esc(m.title) + '">';
         html += '<span class="index-datebox"><span class="index-day">' + pad2(mp.d) + '</span><span class="index-month"><span class="im-en">' + MONTHS_EN[mp.m - 1] + ' · </span><span class="im-cn">' + MONTHS_CN[mp.m - 1] + '</span></span></span>';
-        html += '<span class="index-thumb"><img src="' + thumbOf(m) + '" alt="" width="760" height="570" loading="lazy" decoding="async"></span>';
+        html += '<span class="index-thumb"><img src="' + esc(thumbOf(m)) + '" alt="" width="760" height="570" loading="lazy" decoding="async"></span>';
         html += '<span class="index-copy"><span class="index-title">' + esc(m.title) + '</span><span class="index-excerpt">' + esc(m.lede) + '</span>';
         html += '<span class="index-tags">' + m.tags.map(function (t) { return '<span># ' + esc(t) + '</span>'; }).join('') + '</span></span>';
         html += '<span class="index-arrow" aria-hidden="true">↗</span>';
@@ -1606,7 +1610,7 @@
     }
     el.echoTicket.hidden = false;
     el.mobileEchoBtn.hidden = false;
-    el.echoTicket.innerHTML = '<span class="echo-thumb"><img src="' + thumbOf(echo) + '" alt="" width="760" height="570" decoding="async"></span>' +
+    el.echoTicket.innerHTML = '<span class="echo-thumb"><img src="' + esc(thumbOf(echo)) + '" alt="" width="760" height="570" decoding="async"></span>' +
       '<span class="echo-copy"><span class="echo-kicker">今日回声<i></i>' + dotSlash(echo.ms) + '</span><span class="echo-title">' + esc(echo.title) + '</span><span class="echo-sub">' + echoLabel + ' · 点开这段记忆</span></span>' +
       '<span class="echo-arrow" aria-hidden="true">↗</span>';
   }
@@ -2027,7 +2031,7 @@
     try {
       await navigator.clipboard.writeText(text);
       el.recoveryCopy.textContent = '已复制 ✓';
-      showToast('恢复密钥已复制到剪贴板，请放进安全的地方。', 2100);
+      showToast('恢复密钥已复制。请粘贴保存到安全的地方，然后清空剪贴板。', 2600);
     } catch (err) {
       showToast('浏览器没有允许剪贴板，请手动抄下来。', 2500);
     }
@@ -2129,9 +2133,16 @@
     var trashedNow = [];
     var capsuleNow = [];
     entries.forEach(function (m) { if (m.trashAt) trashedNow.push(m); else if (m.capsuleUntil && m.capsuleUntil > TODAY_STR) capsuleNow.push(m); else activeEntries.push(m); });
-    trashedNow = await purgeExpiredTrash(trashedNow);
+    var purgeRes = await purgeExpiredTrash(trashedNow);
+    trashedNow = purgeRes.keep;
     revokeMemoryPhotoUrls(trashedMemories);
     trashedMemories = trashedNow;
+    if (purgeRes.purged > 0) {
+      /* 到期的回收站条目已从本机彻底清除：解锁完成后把这次删除也同步到私密仓（若已连接） */
+      window.setTimeout(function () {
+        if (state.unlocked && state.vaultKey) scheduleCloudBackup();
+      }, 900);
+    }
     revokeMemoryPhotoUrls(capsuleMemories);
     capsuleMemories = capsuleNow;
     revokeMemoryPhotoUrls(memories);
@@ -2340,6 +2351,7 @@
 
   async function purgeExpiredTrash(list) {
     var keep = [];
+    var purged = 0;
     for (var i = 0; i < list.length; i++) {
       var m = list[i];
       var ts = Date.parse(m.trashAt || '');
@@ -2351,9 +2363,11 @@
         }
         if (m.voice && m.voice.blobId) await AfterglowVault.deleteBlob(m.voice.blobId);
         await AfterglowVault.deleteEntry(m.id);
+        revokeMemoryPhotoUrls([m]);
+        purged++;
       } catch (err) { keep.push(m); }
     }
-    return keep;
+    return { keep: keep, purged: purged };
   }
 
   function updateCapsuleUI() {
@@ -2784,16 +2798,24 @@
       var limitBytes = cloudEncoder.encode(JSON.stringify(snap));
       if (limitBytes.length > 72 * 1024 * 1024) throw new Error('密文库快照超过 72 MB，这次没有上传。');
 
-      /* 本机每条密文记录：编码一次、算出 git blob sha（后面摘要与逐文件比对共用） */
+      /* 本机每条密文记录：编码一次、算出 git blob sha（后面摘要与逐文件比对共用）。
+         sha 计算是纯本地异步摘要，按每批 16 条并行，记录多时明显更快。 */
       var records = [];
+      var pendingRecords = [];
       for (var ei = 0; ei < snap.entries.length; ei++) {
-        var eBytes = cloudEncoder.encode(JSON.stringify(snap.entries[ei]));
-        records.push({ path: 'records/e_' + snap.entries[ei].id + '.json', bytes: eBytes, sha: await cloudGitBlobSha(eBytes) });
+        pendingRecords.push({ path: 'records/e_' + snap.entries[ei].id + '.json', bytes: cloudEncoder.encode(JSON.stringify(snap.entries[ei])) });
       }
       for (var bi = 0; bi < snap.blobs.length; bi++) {
-        var bBytes = cloudEncoder.encode(JSON.stringify(snap.blobs[bi]));
-        records.push({ path: 'records/b_' + snap.blobs[bi].id + '.json', bytes: bBytes, sha: await cloudGitBlobSha(bBytes) });
+        pendingRecords.push({ path: 'records/b_' + snap.blobs[bi].id + '.json', bytes: cloudEncoder.encode(JSON.stringify(snap.blobs[bi])) });
       }
+      for (var qi = 0; qi < pendingRecords.length; qi += 16) {
+        var batchRecs = pendingRecords.slice(qi, qi + 16);
+        var batchShas = await Promise.all(batchRecs.map(function (item) { return cloudGitBlobSha(item.bytes); }));
+        for (var qj = 0; qj < batchRecs.length; qj++) {
+          records.push({ path: batchRecs[qj].path, bytes: batchRecs[qj].bytes, sha: batchShas[qj] });
+        }
+      }
+      pendingRecords = null;
       var localDigest = await cloudContentDigest(records, snap.config);
 
       /* 远端当前 manifest 与内容摘要 */
@@ -3206,8 +3228,8 @@
     el.searchSummary.textContent = '找到 ' + matches.length + ' 段' + (q ? ('与「' + q + '」有关') : '符合筛选条件') + '的记忆' + (matches.length > shown.length ? '（显示前 ' + shown.length + ' 段，可再加筛选条件缩小范围）' : '');
     var html = '';
     shown.forEach(function (m) {
-      html += '<button class="search-result" type="button" data-search-id="' + m.id + '">' +
-        '<span class="search-thumb"><img src="' + thumbOf(m) + '" alt="" loading="lazy"></span>' +
+      html += '<button class="search-result" type="button" data-search-id="' + esc(m.id) + '">' +
+        '<span class="search-thumb"><img src="' + esc(thumbOf(m)) + '" alt="" loading="lazy"></span>' +
         '<span class="search-result-copy"><span class="search-result-date">' + m.date.replace(/-/g, '.') + ' · ' + esc(m.weekday) + '</span><span class="search-result-title">' + highlightText(m.title, tokens) + '</span><span class="search-result-snippet">' + highlightText(searchSnippet(m, tokens), tokens) + '</span></span>' +
         '<span class="search-result-arrow" aria-hidden="true">↗</span>' +
       '</button>';
@@ -3869,7 +3891,7 @@
     try {
       await navigator.clipboard.writeText(text);
       el.setRecoveryCopy.textContent = '已复制 ✓';
-      showToast('恢复密钥已复制到剪贴板，请放进安全的地方。', 2100);
+      showToast('恢复密钥已复制。请粘贴保存到安全的地方，然后清空剪贴板。', 2600);
     } catch (err) { showToast('浏览器没有允许剪贴板，请手动抄下来。', 2500); }
   });
   if (el.setRecoveryDownload) el.setRecoveryDownload.addEventListener('click', function () {

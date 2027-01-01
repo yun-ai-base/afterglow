@@ -539,8 +539,9 @@
 
   function photoCardHTML(p, index) {
     var cover = index === 0;
-    var fx = p.focusX == null ? 50 : p.focusX, fy = p.focusY == null ? 50 : p.focusY, fz = p.cropZoom || 1;
-    return '<article class="upload-item' + (cover ? ' is-cover' : '') + '" data-uid="' + p.uid + '" draggable="true">' +
+    var fx = Number(p.focusX == null ? 50 : p.focusX), fy = Number(p.focusY == null ? 50 : p.focusY), fz = Number(p.cropZoom == null ? 1 : p.cropZoom);
+    if (!isFinite(fx)) fx = 50; if (!isFinite(fy)) fy = 50; if (!isFinite(fz)) fz = 1;
+    return '<article class="upload-item' + (cover ? ' is-cover' : '') + '" data-uid="' + esc(p.uid) + '" draggable="true">' +
       '<div class="upload-image-wrap">' +
         '<img src="' + esc(p.thumbUrl) + '" alt="" draggable="false" style="object-position:' + fx + '% ' + fy + '%;transform:scale(' + fz + ');transform-origin:' + fx + '% ' + fy + '%">' +
         '<span class="upload-index" aria-hidden="true">' + pad2(index + 1) + '</span>' +
@@ -549,7 +550,7 @@
         '<button class="upload-remove" type="button" data-upload-action="remove" aria-label="移除这张照片" title="移除">×</button>' +
       '</div>' +
       '<div class="upload-item-body">' +
-        '<div class="upload-fileline"><span class="upload-name" title="' + esc(p.name) + '">' + esc(p.name) + '</span><span class="upload-dims">' + p.width + ' × ' + p.height + ' · ' + kb(p.displayBlob.size) + '</span></div>' +
+        '<div class="upload-fileline"><span class="upload-name" title="' + esc(p.name) + '">' + esc(p.name) + '</span><span class="upload-dims">' + esc(p.width) + ' × ' + esc(p.height) + ' · ' + kb(p.displayBlob.size) + '</span></div>' +
         '<input class="upload-caption" type="text" maxlength="60" value="' + esc(p.caption) + '" placeholder="给这张照片写一句（可不填）" aria-label="第 ' + (index + 1) + ' 张照片的说明">' +
         '<div class="upload-controls"><button type="button" data-upload-action="left"' + (index === 0 ? ' disabled' : '') + ' aria-label="向前移一张">‹</button><span>' + pad2(index + 1) + ' / ' + pad2(st.photos.length) + '</span><button type="button" data-upload-action="right"' + (index === st.photos.length - 1 ? ' disabled' : '') + ' aria-label="向后移一张">›</button><button type="button" data-upload-action="focus" title="裁切焦点" aria-label="设置裁切焦点">◎</button><button type="button" data-upload-action="replace" title="替换这张照片" aria-label="替换这张照片">↻</button></div>' +
       '</div>' +

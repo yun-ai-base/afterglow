@@ -1,5 +1,5 @@
 /* 余温 Afterglow · PWA service worker：离线壳 + 手机分享目标收件箱 */
-const CACHE = 'afterglow-shell-v8';
+const CACHE = 'afterglow-shell-v9';
 /* 安装时预缓存关键壳资源，保证第一次离线也能打开门厅与时间镜头 */
 const PRECACHE = [
   './',
